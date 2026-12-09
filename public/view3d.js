@@ -6,7 +6,7 @@
  */
 const V3 = (function () {
   let R = null, scene = null, cam = null, GEO = null, mapId = null;
-  let ents = {}, pks = {}, fxm = new Map(), projPool = [], wellPool = [], dying = [], pool = [], lastT = 0, trailN = 0;
+  let ents = {}, pks = {}, fxm = new Map(), projPool = [], wellPool = [], dying = [], corpses = [], pool = [], lastT = 0, trailN = 0;
   const WALL_H = 120, LOW_H = 26, CAM_BACK = 118, CAM_SIDE = 30, CAM_H = 56;
   const ITEM_COL = { health: '#ff4d5e', shield: '#9ad0ff', speed: '#ffcb2f', damage: '#ff8a3d', charge: '#c06bff', mystery: '#fff7e0' };
   const camState = { t: 1 };
@@ -72,7 +72,7 @@ const V3 = (function () {
   function clear() {
     if (!scene) return;
     while (scene.children.length) { const c = scene.children[0]; scene.remove(c); disposeObj(c); }
-    ents = {}; pks = {}; fxm = new Map(); projPool = []; wellPool = []; dying = []; pool = []; lastT = 0;
+    ents = {}; pks = {}; fxm = new Map(); projPool = []; wellPool = []; dying = []; corpses = []; pool = []; lastT = 0;
   }
 
   function buildScene(G0) {
@@ -145,10 +145,11 @@ const V3 = (function () {
     const SHELL = 0xe9e4d6, BLACK = 0x15111f, WHITE = 0xffffff;
     const trim = mk(accHex, accHex), dark = mk(BLACK), shell = mk(SHELL), metal = mk(0xc9ccd6);
     const topC = gm(look.tc), botC = gm(look.bc), shoC = gm(look.sc);
+    let cur = root;
     const add = function (geo, mat, x, y, z, rx, ry, rz, parent) {
       const m = new T.Mesh(geo, mat); m.position.set(x, y, z);
       if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
-      (parent || root).add(m); return m;
+      (parent || cur).add(m); return m;
     };
 
     /* legs + bottoms + shoes (hip pivots so they can swing) */
@@ -174,7 +175,12 @@ const V3 = (function () {
       } else add(gbox(10.5, 3, 8.2), shell, 1.6, sy + 0.6, 0, 0, 0, 0, lg);
     });
 
-    /* torso + tops */
+    /* torso + tops (inside torsoG so the ragdoll can tumble it) */
+    const torsoG = new T.Group(); torsoG.position.set(0, 24, 0); root.add(torsoG);
+    const torsoIn = new T.Group(); torsoIn.position.set(0, -24, 0); torsoG.add(torsoIn);
+    const headG = new T.Group(); headG.position.set(0, 46, 0); root.add(headG);
+    const headIn = new T.Group(); headIn.position.set(0, -46, 0); headG.add(headIn);
+    cur = torsoIn;
     const top = look.t, topMat = mk(topC);
     const torsoMat = top === 'armor' ? dark : topMat;
     const torso = add(gcyl(11, 12.5, 20, 12), torsoMat, 0, 24, 0);
@@ -196,7 +202,7 @@ const V3 = (function () {
       const L = String(name || '').trim().charAt(0).toUpperCase() || 'A';
       const lm = new T.MeshBasicMaterial({ map: letterTexture(L, CH[look.a].color), transparent: true }); lm.userData.base = 1; mats.push(lm);
       const plane = new T.Mesh(new T.PlaneGeometry(10, 10), lm); plane.geometry.userData.own = true;
-      plane.position.set(-12.8, 25, 0); plane.rotation.y = -PI2; root.add(plane);
+      plane.position.set(-12.8, 25, 0); plane.rotation.y = -PI2; cur.add(plane);
     } else if (top === 'jacket') {
       add(gbox(1.6, 17, 9), mk(0xe8d9b0), 11.7, 23.5, 0);
       [-5.6, 5.6].forEach(function (z) { add(gbox(2, 9, 3.4), topMat, 11.5, 29, z, 0, 0, z < 0 ? 0.2 : -0.2); });
@@ -215,7 +221,8 @@ const V3 = (function () {
       add(gbox(2.4, 13, 15), mk(0x4a4562), 11.8, 25, 0); add(gcyl(12.9, 12.9, 2.4, 12), trim, 0, 15.6, 0);
     } else add(gtor(7.2, 1.2, 6.2832), topMat, 0, 35, 0, PI2, 0, 0);
 
-    /* head + masks */
+    /* head + masks (inside headG) */
+    cur = headIn;
     const headCol = { skull: 0xf3f0e6, webhero: 0xc62828, monkey: 0x8a4b22, clown: 0xf8f8f8 }[look.m] || SHELL;
     const head = add(gsph(1), mk(headCol), 0, 46, 0); head.scale.set(12, 15, 12);
     let headMesh = head;
@@ -223,12 +230,12 @@ const V3 = (function () {
     // place a piece on the face surface: pivot yawed to the surface normal, piece tilted by rx/rz inside it
     const fb = function (geo, mat, z, y, lift, rx, rz) {
       const x = onHead(z, y); if (x == null) return null;
-      const pv = new T.Group(); pv.position.set(x, y, z); pv.rotation.y = -Math.atan2(z, x); root.add(pv);
+      const pv = new T.Group(); pv.position.set(x, y, z); pv.rotation.y = -Math.atan2(z, x); cur.add(pv);
       const m = new T.Mesh(geo, mat); m.position.x = lift == null ? 0.4 : lift; if (rx || rz) m.rotation.set(rx || 0, 0, rz || 0); pv.add(m); return m;
     };
     const lines = function (pts, hex) {
       const lg = new T.BufferGeometry(); lg.setAttribute('position', new T.Float32BufferAttribute(pts, 3)); lg.userData.own = true;
-      root.add(new T.LineSegments(lg, new T.LineBasicMaterial({ color: hex })));
+      cur.add(new T.LineSegments(lg, new T.LineBasicMaterial({ color: hex })));
     };
     const slit = function (mat, zs, y, rxv) { zs.forEach(function (z) { fb(gbox(2.4, 1.8, 6), mat, z, y, 0.8, z < 0 ? rxv : -rxv); }); };
     const seriousMask = function () {
@@ -318,6 +325,7 @@ const V3 = (function () {
       }
     }
 
+    cur = root;
     /* weapon mount */
     const gun = new T.Group(); gun.position.set(13, 25, 11); root.add(gun);
     /* ground bits */
@@ -328,7 +336,8 @@ const V3 = (function () {
     const ice = new T.Mesh(GEO.ice, mkB(0xaee8ff, 0.45)); ice.position.y = 29; ice.visible = false; g.add(ice);
     return { g: g, root: root, legs: legs, mats: mats, head: headMesh, torso: torso, ring: ring, ringMat: ringMat, shield: shield, ice: ice,
       sig: lookSig(look, name), last: null, lastT: 0, phase: 0, lift: 0, flash: 0, alpha: 1, gun: gun, wid: null,
-      arms: arms, recoil: 0, flinch: 0, sq: 0, slash: 0, wasAir: false, born: 0, dying: 0 };
+      arms: arms, recoil: 0, flinch: 0, sq: 0, slash: 0, wasAir: false, born: 0, dying: 0, torsoG: torsoG, headG: headG, rag: null,
+      restT: [torsoG, headG, arms[0], arms[1], legs[0], legs[1]].map(function (o) { return { o: o, p: o.position.clone(), q: o.quaternion.clone() }; }) };
   }
 
   /* ---------- weapon models (every weapon has its own silhouette + accent colour) ---------- */
@@ -515,7 +524,16 @@ const V3 = (function () {
         burst(e.x, 26, e.y, 0xffe36b, 6, 130, 0.3, 2.2, 260); burst(e.x, 26, e.y, 0xf3e9d2, 5, 150, 0.45, 2.8, 340);
         break;
       }
-      case 'kill': burst(e.x, 28, e.y, 0xf3e9d2, 22, 230, 0.95, 3.6, 440); burst(e.x, 28, e.y, 0xffcb2f, 10, 160, 0.8, 3, 380); break;
+      case 'kill': {
+        burst(e.x, 28, e.y, 0xf3e9d2, 22, 230, 0.95, 3.6, 440); burst(e.x, 28, e.y, 0xffcb2f, 10, 160, 0.8, 3, 380);
+        const en = ent(e.v); if (en) { try { ragStart(en, { kind: 'death', dx: e.dx, dy: e.dy, km: e.km, now: now }, G0); } catch (x) { en.rag = null; } }
+        break;
+      }
+      case 'knock': {
+        const en = ent(e.id); if (en) { try { ragStart(en, { kind: 'ko', dx: e.dx, dy: e.dy, m: e.m, now: now }, G0); } catch (x) { en.rag = null; } }
+        burst(e.x, 4, e.y, 0xd8d0c0, 10, 120, 0.5, 3.5, -10);
+        break;
+      }
       case 'boom': {
         const r = e.r || 80;
         burst(e.x, 18, e.y, 0xffa030, 26, r * 2.2, 0.5, 4, 0); burst(e.x, 12, e.y, 0x332a22, 10, 200, 0.7, 3, 500);
@@ -538,6 +556,158 @@ const V3 = (function () {
   }
 
   function easeOutBack(t) { const c = t - 1; return 1 + 2.70158 * c * c * c + 1.70158 * c * c; }
+
+
+  /* ---------- ragdoll: a Verlet skeleton (11 joints + distance constraints) that drives the egg's own parts.
+   * The server stays authoritative for where a knocked-down egg is (x,y); the ragdoll adds height, tumbling and floppy limbs on top.
+   * Eliminated eggs become free ragdoll corpses. Plain numbers only, so it can be unit-tested without a GPU. */
+  const RGP = [[0, 46, 0], [0, 31, -11.5], [0, 31, 11.5], [0, 14, -5], [0, 14, 5], [7, 24, 0], [-7, 24, 0], [12, 28, -11.5], [12, 28, 11.5], [0, 0, -5], [0, 0, 5]];
+  const RGR = [9, 5, 5, 5, 5, 6, 6, 3, 3, 3.5, 3.5];
+  const RGC = [[1, 2, 1], [3, 4, 1], [1, 3, 1], [2, 4, 1], [1, 4, 1], [2, 3, 1], [5, 1, 1], [5, 2, 1], [5, 3, 1], [5, 4, 1], [6, 1, 1], [6, 2, 1], [6, 3, 1], [6, 4, 1], [5, 6, 1],
+    [0, 1, 0.6], [0, 2, 0.6], [0, 5, 0.5], [0, 6, 0.5], [1, 7, 1], [2, 8, 1], [3, 9, 1], [4, 10, 1]];
+  const RG_G = 900, RG_H = 1 / 60;
+  const vsub = function (a, b) { return { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; };
+  const vlen = function (a) { return Math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z); };
+  const vnorm = function (a) { const l = vlen(a) || 1; return { x: a.x / l, y: a.y / l, z: a.z / l }; };
+  const vcross = function (a, b) { return { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x }; };
+  const vmid = function (a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 }; };
+  function qBasis(f, u, r) { // quaternion of the rotation whose columns are f (x), u (y), r (z)
+    const m11 = f.x, m21 = f.y, m31 = f.z, m12 = u.x, m22 = u.y, m32 = u.z, m13 = r.x, m23 = r.y, m33 = r.z, tr = m11 + m22 + m33;
+    let x, y, z, w, sq;
+    if (tr > 0) { sq = 0.5 / Math.sqrt(tr + 1); w = 0.25 / sq; x = (m32 - m23) * sq; y = (m13 - m31) * sq; z = (m21 - m12) * sq; }
+    else if (m11 > m22 && m11 > m33) { sq = 2 * Math.sqrt(1 + m11 - m22 - m33); w = (m32 - m23) / sq; x = 0.25 * sq; y = (m12 + m21) / sq; z = (m13 + m31) / sq; }
+    else if (m22 > m33) { sq = 2 * Math.sqrt(1 + m22 - m11 - m33); w = (m13 - m31) / sq; x = (m12 + m21) / sq; y = 0.25 * sq; z = (m23 + m32) / sq; }
+    else { sq = 2 * Math.sqrt(1 + m33 - m11 - m22); w = (m21 - m12) / sq; x = (m13 + m31) / sq; y = (m23 + m32) / sq; z = 0.25 * sq; }
+    return { x: x, y: y, z: z, w: w };
+  }
+  function qUnit(a, b) { // shortest rotation taking unit vector a to unit vector b
+    const d = a.x * b.x + a.y * b.y + a.z * b.z;
+    if (d < -0.99999) { const ax = Math.abs(a.x) < 0.9 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 }, c = vnorm(vcross(a, ax)); return { x: c.x, y: c.y, z: c.z, w: 0 }; }
+    const c = vcross(a, b), l = Math.sqrt(c.x * c.x + c.y * c.y + c.z * c.z + (1 + d) * (1 + d)) || 1;
+    return { x: c.x / l, y: c.y / l, z: c.z / l, w: (1 + d) / l };
+  }
+  function qMul(a, b) { return { x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z }; }
+  // the egg's outer group only ever yaws, so world<->local is simple trig
+  function toWorld(g, x, y, z) { const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y); return { x: g.position.x + x * c + z * s, y: y, z: g.position.z - x * s + z * c }; }
+  function toLocal(g, v) { const c = Math.cos(g.rotation.y), s = Math.sin(g.rotation.y), dx = v.x - g.position.x, dz = v.z - g.position.z; return { x: dx * c - dz * s, y: v.y, z: dx * s + dz * c }; }
+
+  function ragStart(e, spec, G0) {
+    if (e.rag) { // already tumbling (knocked down, then eliminated): just add the impulse and mark it a corpse
+      if (spec.kind === 'death') { e.rag.death = true; e.rag.kind = 'death'; ragKick(e.rag, spec); }
+      return;
+    }
+    const g = e.g, lift = e.root.position.y, P = [], Q = [];
+    for (let i = 0; i < RGP.length; i++) { const w = toWorld(g, RGP[i][0], RGP[i][1] + lift, RGP[i][2]); P.push(w); Q.push({ x: w.x, y: w.y, z: w.z }); }
+    const L = RGC.map(function (c) { return vlen(vsub(P[c[0]], P[c[1]])); });
+    e.rag = { p: P, q: Q, len: L, kind: spec.kind, death: spec.kind === 'death', t0: spec.now || 0, age: 0, yaw: g.rotation.y, getup: 0, map: G0.map };
+    e.root.position.set(0, 0, 0); e.root.rotation.set(0, 0, 0); e.root.scale.set(1, 1, 1); e.gun.visible = false;
+    ragKick(e.rag, spec);
+  }
+  function ragKick(r, spec) {
+    // a rigid push plus a spin about the centre of mass (so the joints are not torn apart on the first frame)
+    const death = spec.kind === 'death', m = death ? (spec.km || 200) : (spec.m || 300), dx = spec.dx || 0, dz = spec.dy || 0, n = r.p.length;
+    const cm = { x: 0, y: 0, z: 0 }; r.p.forEach(function (p) { cm.x += p.x / n; cm.y += p.y / n; cm.z += p.z / n; });
+    const hs = death ? m * 0.85 : m * 0.1, up = death ? 170 + m * 0.35 : 150 + Math.min(m, 700) * 0.45;
+    const ax = dz, az = -dx, al = Math.hypot(ax, az) || 1, wm = (death ? 4 + m * 0.006 : 2 + Math.min(m, 700) * 0.008) * (0.8 + Math.random() * 0.4);
+    const w = { x: ax / al * wm, y: 0, z: az / al * wm }; // tumble backwards, away from the hit
+    for (let i = 0; i < n; i++) {
+      const rx = r.p[i].x - cm.x, ry = r.p[i].y - cm.y, rz = r.p[i].z - cm.z;
+      const vx = dx * hs + (w.y * rz - w.z * ry) + (Math.random() - 0.5) * 16, vy = up + (w.z * rx - w.x * rz) + Math.random() * 16, vz = dz * hs + (w.x * ry - w.y * rx) + (Math.random() - 0.5) * 16;
+      r.q[i].x -= vx * RG_H; r.q[i].y -= vy * RG_H; r.q[i].z -= vz * RG_H;
+    }
+  }
+  function ragStep(r, dt, pin) {
+    const map = r.map, W = map.W, H = map.H, P = r.p, Q = r.q;
+    r.age += dt;
+    // only the walls near this body matter
+    const hm0 = vmid(P[3], P[4]), near = [];
+    for (let k = 0; k < map.walls.length; k++) {
+      const w = map.walls[k];
+      if (hm0.x > w.x - 190 && hm0.x < w.x + w.w + 190 && hm0.z > w.y - 190 && hm0.z < w.y + w.h + 190) near.push(w);
+    }
+    const steps = Math.max(1, Math.min(3, Math.round(dt / RG_H)));
+    for (let st = 0; st < steps; st++) {
+      for (let i = 0; i < P.length; i++) {
+        const p = P[i], q = Q[i], vx = (p.x - q.x) * 0.996, vy = (p.y - q.y) * 0.996, vz = (p.z - q.z) * 0.996;
+        q.x = p.x; q.y = p.y; q.z = p.z; p.x += vx; p.y += vy - RG_G * RG_H * RG_H; p.z += vz;
+      }
+      if (pin) { // follow the server-authoritative position, keep height + tumbling free
+        const hm = vmid(P[3], P[4]), ox = (pin.x - hm.x) * 0.35, oz = (pin.z - hm.z) * 0.35;
+        for (let i = 0; i < P.length; i++) { P[i].x += ox; P[i].z += oz; Q[i].x += ox; Q[i].z += oz; }
+      }
+      for (let it = 0; it < 8; it++) {
+        for (let c = 0; c < RGC.length; c++) {
+          const a = P[RGC[c][0]], b = P[RGC[c][1]], dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.0001;
+          const f = (d - r.len[c]) / d * 0.5 * RGC[c][2];
+          a.x += dx * f; a.y += dy * f; a.z += dz * f; b.x -= dx * f; b.y -= dy * f; b.z -= dz * f;
+        }
+        for (let i = 0; i < P.length; i++) {
+          const p = P[i], q = Q[i], rd = RGR[i];
+          if (p.y < rd) { p.y = rd; q.x += (p.x - q.x) * 0.22; q.z += (p.z - q.z) * 0.22; }
+          if (p.x < rd) p.x = rd; else if (p.x > W - rd) p.x = W - rd;
+          if (p.z < rd) p.z = rd; else if (p.z > H - rd) p.z = H - rd;
+          for (let k = 0; k < near.length; k++) { // walls and cover: push out along the shallowest axis, a little at a time
+            const w = near[k], top = w.t === 'low' ? 26 : 140;
+            if (p.y > top + rd || p.x < w.x - rd || p.x > w.x + w.w + rd || p.z < w.y - rd || p.z > w.y + w.h + rd) continue;
+            const l = p.x - (w.x - rd), r2 = (w.x + w.w + rd) - p.x, t2 = p.z - (w.y - rd), b2 = (w.y + w.h + rd) - p.z, m = Math.min(l, r2, t2, b2), pm = Math.min(m, 6);
+            if (m === l) p.x -= pm; else if (m === r2) p.x += pm; else if (m === t2) p.z -= pm; else p.z += pm;
+          }
+        }
+      }
+    }
+  }
+  // push the skeleton onto the egg's own meshes (positions/rotations in the egg group's local frame)
+  function ragApply(e) {
+    const r = e.rag, P = r.p, g = e.g, c = Math.cos(g.rotation.y / 2), s = Math.sin(g.rotation.y / 2), inv = { x: 0, y: -s, z: 0, w: c };
+    const place = function (obj, v, q) { const l = toLocal(g, v), lq = qMul(inv, q); obj.position.set(l.x, l.y, l.z); obj.quaternion.set(lq.x, lq.y, lq.z, lq.w); };
+    const shM = vmid(P[1], P[2]), hipM = vmid(P[3], P[4]), up = vnorm(vsub(shM, hipM));
+    const right = vnorm(vcross(vnorm(vsub(P[5], P[6])), up)), fwd = vnorm(vcross(up, right));
+    place(e.torsoG, { x: hipM.x + up.x * 10, y: hipM.y + up.y * 10, z: hipM.z + up.z * 10 }, qBasis(fwd, up, right));
+    const uh = vnorm(vsub(P[0], shM)), fh = vnorm(vcross(uh, right)), rh = vnorm(vcross(fh, uh));
+    place(e.headG, P[0], qBasis(fh, uh, rh));
+    const rest = vnorm({ x: 12, y: -3, z: 0 });
+    for (let k = 0; k < 2; k++) {
+      place(e.arms[k], P[1 + k], qUnit(rest, vnorm(vsub(P[7 + k], P[1 + k]))));
+      place(e.legs[k], P[3 + k], qUnit({ x: 0, y: -1, z: 0 }, vnorm(vsub(P[9 + k], P[3 + k]))));
+    }
+  }
+  function ragEnd(e) {
+    e.restT.forEach(function (t) { t.o.position.copy(t.p); t.o.quaternion.copy(t.q); });
+    e.gun.visible = true; e.rag = null;
+  }
+  // called once per frame per egg while it is ragdolled
+  function ragUpdate(e, o, dt, now, G0) {
+    const r = e.rag, st = o.st || [], ko = st.indexOf('ko') >= 0;
+    e.g.rotation.y = r.yaw;
+    e.root.position.set(0, 0, 0); e.root.rotation.set(0, 0, 0); e.root.scale.set(1, 1, 1);
+    if (!r.death) {
+      if (!ko && !r.getup) r.getup = now;
+      if (r.age > 2.6 && !r.getup) r.getup = now;
+    }
+    if (r.getup) { // stand back up: blend every joint to the rest pose over ~0.45s, then hand control back to the normal rig
+      const t = (now - r.getup) / 1000, k = 1 - Math.exp(-dt * 10);
+      e.g.rotation.y = r.yaw + (-o.a - r.yaw) * Math.min(1, t * 3);
+      for (let i = 0; i < r.p.length; i++) {
+        const w = toWorld(e.g, RGP[i][0], RGP[i][1], RGP[i][2]);
+        r.p[i].x += (w.x - r.p[i].x) * k; r.p[i].y += (w.y - r.p[i].y) * k; r.p[i].z += (w.z - r.p[i].z) * k;
+        r.q[i].x = r.p[i].x; r.q[i].y = r.p[i].y; r.q[i].z = r.p[i].z;
+      }
+      ragApply(e);
+      if (t > 0.5) ragEnd(e);
+      return;
+    }
+    ragStep(r, dt, r.death ? null : { x: o.x, z: o.y });
+    ragApply(e);
+  }
+  function stepCorpses(dt, now) {
+    for (let i = corpses.length - 1; i >= 0; i--) {
+      const e = corpses[i], r = e.rag;
+      if (r.age > 5.2) { scene.remove(e.g); disposeObj(e.g); corpses.splice(i, 1); continue; }
+      ragStep(r, dt, null); ragApply(e);
+      const al = r.age < 4 ? 1 : 1 - (r.age - 4) / 1.2;
+      e.mats.forEach(function (m) { m.opacity = (m.userData.base === undefined ? 1 : m.userData.base) * al; });
+    }
+  }
 
   /* ---------- outdoor map (Egg Yard): sky, grass, buildings, cars, fence ---------- */
   const TEX = {};
@@ -796,11 +966,13 @@ const V3 = (function () {
       if (G0.mode === 'tdm' && !o.clone && pl) rc = TEAM[pl.team].c;
       if (st.indexOf('au') >= 0) rc = '#38e07b'; else if (st.indexOf('bk') >= 0) rc = '#ff3c3c'; else if (st.indexOf('pf') >= 0) rc = '#ff8a3d'; else if (st.indexOf('db') >= 0) rc = '#ffcb2f';
       e.ring.visible = !!rc; if (rc) e.ringMat.color.set(rc);
+      if (e.rag) { try { ragUpdate(e, o, dt, now, G0); } catch (x) { ragEnd(e); } }
     }
     for (const k in ents) {
       if (seen[k]) continue;
       const e = ents[k];
-      if (k.charAt(0) === 'p' && e.g.visible) { e.dying = now; dying.push(e); } else { scene.remove(e.g); disposeObj(e.g); }
+      if (e.rag && e.rag.death) corpses.push(e);
+      else if (k.charAt(0) === 'p' && e.g.visible) { e.dying = now; dying.push(e); } else { scene.remove(e.g); disposeObj(e.g); }
       delete ents[k];
     }
     for (let i = dying.length - 1; i >= 0; i--) {
@@ -903,7 +1075,7 @@ const V3 = (function () {
       else { const s = 6 * (1 - p); m.scale.set(s, s, s); m.material.opacity = 1 - p; }
     }
 
-    const pdt = lastT ? Math.min(0.05, (now - lastT) / 1000) : 0.016; lastT = now; stepParts(pdt);
+    const pdt = lastT ? Math.min(0.05, (now - lastT) / 1000) : 0.016; lastT = now; stepParts(pdt); stepCorpses(pdt, now);
     R.render(scene, cam);
   }
 
@@ -929,7 +1101,8 @@ const V3 = (function () {
     });
   }
 
-  return { supported: supported, init: init, clear: clear, resize: resize, render: render, project: project, bindLook: bindLook, preview: preview, on: on };
+  return { supported: supported, init: init, clear: clear, resize: resize, render: render, project: project, bindLook: bindLook, preview: preview, on: on,
+    _rag: { start: ragStart, step: ragStep, apply: ragApply, update: ragUpdate, P: RGP, R: RGR, C: RGC } };
 })();
 
 /* Movement is camera-relative in 3D: stick up = walk where the camera faces. */

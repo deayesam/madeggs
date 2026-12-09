@@ -444,7 +444,8 @@ Object.assign(SFX, {
   pickW: () => { noise(.05, .1, 3000); tone(300, 200, .05, 'square', .05); tone(500, 760, .06, 'square', .05, .07); },
   myst: () => { for (let i = 0; i < 4; i++) { const f = [523, 659, 784, 988, 1175][Math.floor(Math.random() * 5)]; tone(f, f * 1.01, .12, 'triangle', .07, i * .08); } },
   foot: i => noise(.05, .035, 420 + (i ? 160 : 0)), heart: () => { tone(70, 45, .12, 'sine', .16); tone(64, 40, .14, 'sine', .13, .17); },
-  ui: () => tone(900, 640, .035, 'square', .03)
+  ui: () => tone(900, 640, .035, 'square', .03),
+  knock: () => { tone(130, 45, .2, 'sine', .14); noise(.12, .1, 900); tone(900, 300, .08, 'square', .03, .02); }
 });
 // one distinct sound per weapon (fired by the 'shot' / 'swing' events) and per ability
 const SFX_W = {
@@ -969,9 +970,9 @@ function handleEv(e) {
       G.fx.push({ k: 'spark', x: e.x, y: e.y, t: now, d: 260 });
       break;
     case 'kill': {
-      const kn = e.k != null ? who(e.k) : null, line = e.m;
-      pushFeed(line, e.k === G.you ? '#ffcb2f' : e.v === G.you ? '#ff4d5e' : '#a45cff');
-      if (e.k === G.you) { sfx('kill'); vib(40); toast('ELIMINATED ' + who(e.v)); } else if (e.v !== G.you) atPos(SFX.death, null, e.x, e.y);
+      const kn = e.kl != null ? who(e.kl) : null, line = e.m;
+      pushFeed(line, e.kl === G.you ? '#ffcb2f' : e.v === G.you ? '#ff4d5e' : '#a45cff');
+      if (e.kl === G.you) { sfx('kill'); vib(40); toast('ELIMINATED ' + who(e.v)); } else if (e.v !== G.you) atPos(SFX.death, null, e.x, e.y);
       G.fx.push({ k: 'ring', x: e.x, y: e.y, t: now, d: 500, c: '#ff4d7e', r: 60 });
       break;
     }
@@ -983,6 +984,7 @@ function handleEv(e) {
     case 'poof': G.fx.push({ k: 'ring', x: e.x, y: e.y, t: now, d: 350, c: '#9aa0ff', r: 30 }); atPos(SFX.poof, null, e.x, e.y); break;
     case 'jump': G.fx.push({ k: 'ring', x: e.x, y: e.y, t: now, d: 300, c: '#ffffff', r: 26 }); atPos(SFX.jump, e.id); break;
     case 'reload': atPos(SFX.reload, e.id); break;
+    case 'knock': atPos(SFX.knock, e.id); if (e.id === G.you) vib(60); break;
     case 'respawn': G.fx.push({ k: 'ring', x: e.x, y: e.y, t: now, d: 600, c: '#38e07b', r: 50 }); atPos(SFX.spawn, e.id); break;
     case 'phoenix': G.fx.push({ k: 'ring', x: e.x, y: e.y, t: now, d: 900, c: '#ff8a3d', r: 120 }); atPos(SFX_A.phoenix, e.id); break;
     case 'shot': atPos(SFX_W[e.w] || SFX.shot, e.i); break;
