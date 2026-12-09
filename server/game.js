@@ -147,7 +147,7 @@ class Game {
   }
   action(id, a) {
     const p = this.players.get(id); if (!p || !p.alive || this.phase !== 'live') return;
-    if (this.has(p, 'timelock')) return;
+    if (this.has(p, 'timelock') || this.has(p, 'ko')) return;
     if (a === 'jump') {
       if (p.jumpCd <= 0 && !this.has(p, 'fr')) { p.airT = 0.55; p.jumpCd = 1.1; this.ev('jump', { id: p.id, x: p.x, y: p.y }); }
     } else if (a === 'reload') this.startReload(p);
@@ -187,10 +187,20 @@ class Game {
     p.weapon = wid; p.ammo = w.mag; p.reserve = w.infinite ? 0 : w.mag * 2; p.reloadT = 0; p.nextShot = 0;
   }
 
+  /* ---------- knockback / ragdoll ---------- */
+  KO_MIN = 200; // impulse needed to knock a player down
+  knock(o, a, m) {
+    o.kx += Math.cos(a) * m; o.ky += Math.sin(a) * m;
+    if (m < this.KO_MIN || !o.alive || this.t < (o.koImmune || 0) || this.has(o, 'phantom') || o.spawnInv > 0) return;
+    const dur = Math.min(1.0, 0.5 + m / 900);
+    this.addStatus(o, 'ko', dur); o.koImmune = this.t + dur + 1.3; o.fire = false;
+    this.ev('knock', { id: o.id, x: o.x, y: o.y, dx: +Math.cos(a).toFixed(3), dy: +Math.sin(a).toFixed(3), m: Math.round(m), d: +dur.toFixed(2) });
+  }
+
   /* ---------- damage ---------- */
   dmgMul(p) { let m = 1; if (this.has(p, 'db')) m *= 1.5; if (this.has(p, 'bk')) m *= 1.6; if (this.has(p, 'gi')) m *= 1.2; return m; }
   speedMul(p) {
-    if (this.phase !== 'live' || !p.alive || this.has(p, 'timelock') || this.has(p, 'fr')) return 0;
+    if (this.phase !== 'live' || !p.alive || this.has(p, 'timelock') || this.has(p, 'fr') || this.has(p, 'ko')) return 0;
     let m = 1; if (this.has(p, 'sp')) m *= 1.4; if (this.has(p, 'bk')) m *= 1.3; if (this.has(p, 'sl')) m *= 0.55; if (this.has(p, 'ti')) m *= 1.15;
     return m;
   }
@@ -221,7 +231,9 @@ class Game {
       text = (TAG_LINES[tag] || pick(KILL_LINES))(k.name, v.name);
     }
     v.killMsg = text;
-    this.ev('kill', { k: k ? k.id : null, v: v.id, m: text, x: v.x, y: v.y });
+    const ka = k && k !== v ? Math.atan2(v.y - k.y, v.x - k.x) : Math.random() * 6.283, wp = WEAPONS[tag];
+    const km = wp ? (wp.knock || (wp.radius ? 330 : 150)) : 150;
+    this.ev('kill', { kl: k ? k.id : null, v: v.id, m: text, x: v.x, y: v.y, dx: +Math.cos(ka).toFixed(3), dy: +Math.sin(ka).toFixed(3), km: Math.round(km) });
   }
   respawn(p) {
     const sp = this.safeSpawn(p);
@@ -319,7 +331,7 @@ class Game {
     for (const o of this.enemies(p)) {
       if (!hit(o)) continue;
       if (this.dmg(o, w.dmg * mul, p, w.id) > 0 && w.knock) {
-        const a = Math.atan2(o.y - p.y, o.x - p.x); o.kx += Math.cos(a) * w.knock; o.ky += Math.sin(a) * w.knock;
+        const a = Math.atan2(o.y - p.y, o.x - p.x); this.knock(o, a, w.knock);
       }
     }
     this.clones = this.clones.filter(c => {
@@ -337,7 +349,7 @@ class Game {
       const d = Math.hypot(o.x - pr.x, o.y - pr.y) - o.r;
       if (d < pr.radius) {
         if (this.dmg(o, pr.dmg * (1 - 0.5 * Math.max(0, d) / pr.radius), src, pr.w) > 0) {
-          const a = Math.atan2(o.y - pr.y, o.x - pr.x); o.kx += Math.cos(a) * 220; o.ky += Math.sin(a) * 220;
+          const a = Math.atan2(o.y - pr.y, o.x - pr.x); this.knock(o, a, 330 * (1 - 0.5 * Math.max(0, d) / pr.radius));
         }
       }
     }
@@ -426,7 +438,7 @@ class Game {
     // knockback
     if (Math.abs(p.kx) + Math.abs(p.ky) > 5) {
       phys.move(p, p.kx * DT, p.ky * DT, this.map.walls, p.airT > 0, this.map.W, this.map.H);
-      p.kx *= 0.86; p.ky *= 0.86;
+      const fr = this.has(p, 'ko') ? 0.92 : 0.86; p.kx *= fr; p.ky *= fr;
     }
     // ability meter by time
     if (this.abilitiesOn && p.ability && p.meter < 100) p.meter = Math.min(100, p.meter + (100 / ABILITIES[p.ability].charge) * DT);
@@ -447,7 +459,7 @@ class Game {
       }
     }
     // fire
-    if (p.fire && !this.has(p, 'timelock')) this.tryFire(p);
+    if (p.fire && !this.has(p, 'timelock') && !this.has(p, 'ko')) this.tryFire(p);
     // auto pickups
     for (const pk of this.pickups) {
       if (!pk.alive || pk.k === 'weapon') continue;
@@ -533,7 +545,7 @@ class Game {
   /* ---------- snapshots ---------- */
   stCodes(p) {
     const out = [];
-    for (const k of ['phantom', 'timelock', 'fr', 'bk', 'au', 'sp', 'db', 'ti', 'gi', 'sl']) if (this.has(p, k)) out.push(k);
+    for (const k of ['phantom', 'timelock', 'fr', 'ko', 'bk', 'au', 'sp', 'db', 'ti', 'gi', 'sl']) if (this.has(p, k)) out.push(k);
     if (p.ability === 'phoenix' && this.revealed && p.meter >= 100) out.push('pf');
     if (p.spawnInv > 0) out.push('inv');
     if (!p.connected) out.push('dc');
