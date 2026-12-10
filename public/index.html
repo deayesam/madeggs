@@ -399,7 +399,7 @@ function saveLook() {
   localStorage.setItem('me_look', JSON.stringify(S.look)); localStorage.setItem('me_char', S.char);
   if (S.id) send({ t: 'look', look: S.look });
 }
-const DEF = { sound: true, vib: true, autofire: true, assist: true, lefty: false, scale: 1, view3d: true, sens: 1 };
+const DEF = { music: true, musicVol: 0.8, sound: true, vib: true, autofire: true, assist: true, lefty: false, scale: 1, view3d: true, sens: 1 };
 S.set = Object.assign({}, DEF, JSON.parse(localStorage.getItem('me_set') || '{}'));
 function saveSet() { localStorage.setItem('me_set', JSON.stringify(S.set)); applySet(); }
 function applySet() { document.body.classList.toggle('lefty', S.set.lefty); document.documentElement.style.setProperty('--ui', S.set.scale * (innerWidth < 520 ? 0.78 : 1)); }
@@ -411,6 +411,7 @@ function show(name) {
   S.screen = name;
   $$('.screen').forEach(el => el.classList.toggle('on', el.id === 's-' + name));
   if (name !== 'game') stopGame();
+  if (typeof Music !== 'undefined') Music.sync();
 }
 let etT;
 function err(msg) { const e = $('#etoast'); e.textContent = msg; e.classList.add('on'); clearTimeout(etT); etT = setTimeout(() => e.classList.remove('on'), 3200); }
@@ -660,15 +661,17 @@ $('#j-go').onclick = () => {
   send({ t: 'join', code, name, char: S.char, look: S.look });
 };
 function renderSettings() {
-  const rows = [['sound', 'Sound effects'], ['vib', 'Vibration'], ['view3d', '3D view (third-person)'], ['autofire', 'Auto-fire (aim stick pushed far / crosshair on enemy)'], ['assist', 'Aim assist (touch)'], ['lefty', 'Left-handed layout']];
+  const rows = [['sound', 'Sound effects'], ['music', 'Music'], ['vib', 'Vibration'], ['view3d', '3D view (third-person)'], ['autofire', 'Auto-fire (aim stick pushed far / crosshair on enemy)'], ['assist', 'Aim assist (touch)'], ['lefty', 'Left-handed layout']];
   $('#set-list').innerHTML = rows.map(r => `<div class="tog ${S.set[r[0]] ? 'on' : ''}" data-k="${r[0]}"><span>${r[1]}</span><b>${S.set[r[0]] ? 'ON' : 'OFF'}</b></div>`).join('') +
     `<label class="f">BUTTON SIZE<input type="range" min="0.8" max="1.35" step="0.05" value="${S.set.scale}" id="set-scale"></label>
+     <label class="f">MUSIC VOLUME<input type="range" min="0" max="1" step="0.05" value="${S.set.musicVol}" id="set-music"></label>
      <label class="f">LOOK SENSITIVITY (3D)<input type="range" min="0.5" max="2" step="0.1" value="${S.set.sens}" id="set-sens"></label>
      ${deferredInstall ? '<button class="btn sm pri" id="set-install">INSTALL APP</button>' : ''}
      <button class="btn sm" id="set-reset">RESET CONTROLS</button>`;
   $$('#set-list .tog').forEach(el => el.onclick = () => { S.set[el.dataset.k] = !S.set[el.dataset.k]; saveSet(); renderSettings(); if (el.dataset.k === 'sound') sfx('pick'); });
   $('#set-scale').oninput = e => { S.set.scale = +e.target.value; saveSet(); };
   if ($('#set-install')) $('#set-install').onclick = async () => { const ev = deferredInstall; deferredInstall = null; try { await ev.prompt(); } catch (e) { /* user closed it */ } renderSettings(); };
+  $('#set-music').oninput = e => { S.set.musicVol = +e.target.value; saveSet(); };
   $('#set-sens').oninput = e => { S.set.sens = +e.target.value; saveSet(); };
   $('#set-reset').onclick = () => { S.set = Object.assign({}, DEF); saveSet(); renderSettings(); };
 }
@@ -1227,6 +1230,7 @@ connect();
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="/view3d.js"></script>
+<script src="/music.js"></script>
 <script>
 (function () {
   let ok1 = false, ok2 = false;
