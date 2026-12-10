@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0b0912">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>MAD EGGS - Crack the Competition</title>
@@ -385,6 +389,10 @@ const S = { ws: null, open: false, id: 0, room: null, game: null, screen: 'menu'
   create: { mode: 'ffa', max: 4, duration: 3, map: 'factory', abilities: true, pickups: true },
   char: +(localStorage.getItem('me_char') || 0), look: loadLook(), rtt: 0 };
 S.char = S.look.a;
+let deferredInstall = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; });
+window.addEventListener('appinstalled', () => { deferredInstall = null; });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { /* optional */ });
 function loadLook() { try { return MECOS.sanitizeLook(JSON.parse(localStorage.getItem('me_look'))); } catch (e) { return MECOS.sanitizeLook(null); } }
 function saveLook() {
   S.look = MECOS.sanitizeLook(S.look); S.char = S.look.a;
@@ -656,9 +664,11 @@ function renderSettings() {
   $('#set-list').innerHTML = rows.map(r => `<div class="tog ${S.set[r[0]] ? 'on' : ''}" data-k="${r[0]}"><span>${r[1]}</span><b>${S.set[r[0]] ? 'ON' : 'OFF'}</b></div>`).join('') +
     `<label class="f">BUTTON SIZE<input type="range" min="0.8" max="1.35" step="0.05" value="${S.set.scale}" id="set-scale"></label>
      <label class="f">LOOK SENSITIVITY (3D)<input type="range" min="0.5" max="2" step="0.1" value="${S.set.sens}" id="set-sens"></label>
+     ${deferredInstall ? '<button class="btn sm pri" id="set-install">INSTALL APP</button>' : ''}
      <button class="btn sm" id="set-reset">RESET CONTROLS</button>`;
   $$('#set-list .tog').forEach(el => el.onclick = () => { S.set[el.dataset.k] = !S.set[el.dataset.k]; saveSet(); renderSettings(); if (el.dataset.k === 'sound') sfx('pick'); });
   $('#set-scale').oninput = e => { S.set.scale = +e.target.value; saveSet(); };
+  if ($('#set-install')) $('#set-install').onclick = async () => { const ev = deferredInstall; deferredInstall = null; try { await ev.prompt(); } catch (e) { /* user closed it */ } renderSettings(); };
   $('#set-sens').oninput = e => { S.set.sens = +e.target.value; saveSet(); };
   $('#set-reset').onclick = () => { S.set = Object.assign({}, DEF); saveSet(); renderSettings(); };
 }
