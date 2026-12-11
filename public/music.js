@@ -10,7 +10,7 @@ const Music = (function () {
   function level(key) {
     const s = S.set || {};
     if (s.music === false) return 0;
-    return (key === 'menu' ? 0.6 : 0.34) * (typeof s.musicVol === 'number' ? s.musicVol : 1);
+    return (key === 'menu' ? 0.6 : 0.15) * (typeof s.musicVol === 'number' ? s.musicVol : 1);
   }
   function start(L) { try { const p = L.el.play(); if (p && p.catch) p.catch(function () { blocked = true; }); } catch (e) { blocked = true; } }
   function spawn(key, fadeS) {
@@ -22,12 +22,15 @@ const Music = (function () {
     L.el.addEventListener('ended', function () { if (L.t === 1 && !L.next) { L.el.currentTime = 0; start(L); } });   // safety net if the crossfade was missed
     load(); layers.push(L); return L;
   }
-  function wanted() { return S.screen === 'game' && typeof G !== 'undefined' && G ? (G.mode === 'tdm' ? 'tdm' : 'ffa') : 'menu'; }
+  function wanted() {
+    if (S.screen === 'game' && typeof G !== 'undefined' && G) return S.set.battleMusic === false ? null : (G.mode === 'tdm' ? 'tdm' : 'ffa');   // null = no match music
+    return 'menu';
+  }
   function setTrack(key) {
     if (key === cur) return;
     cur = key;
     layers.forEach(function (L) { L.t = 0; L.fadeS = 1.2; });
-    if (!hidden) spawn(key);
+    if (!hidden && key) spawn(key);
   }
   function sync() { setTrack(wanted()); }
 

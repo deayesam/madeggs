@@ -77,12 +77,13 @@ input.t:focus{border-color:var(--purple)}
 .corner svg{width:26px;height:26px}
 .corner.tr{top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right))}
 .corner.tl{top:max(14px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left))}
+.solo{width:min(80vw,360px);padding:12px 0;font-size:clamp(18px,5vw,24px);letter-spacing:.1em}
 .fitbtn{position:absolute;z-index:3;left:max(16px,env(safe-area-inset-left));bottom:max(18px,env(safe-area-inset-bottom));width:76px;height:76px;border-radius:16px;border:2px solid var(--purple);background:var(--ink2);color:var(--shell);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0;font-size:11px;letter-spacing:.06em}
 .fitbtn svg{width:30px;height:30px}
 @media (orientation:landscape) and (max-height:520px){
   #s-menu.on{grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;grid-template-areas:"hero top" "hero bottom";column-gap:10px}
   .menu-top{align-self:end;padding-top:0}.menu-bottom{align-self:start;padding-bottom:0}
-  .hero{width:100%;min-height:0}.title{font-size:46px}.play{width:min(40vw,320px);padding:12px 0;font-size:34px}
+  .hero{width:100%;min-height:0}.title{font-size:46px}.play{width:min(40vw,320px);padding:12px 0;font-size:34px}.solo{width:min(40vw,320px);padding:9px 0;font-size:18px}
   .fitbtn{width:64px;height:64px}
 }
 /* play: create / join cards */
@@ -250,7 +251,7 @@ input[type=range]{width:100%;accent-color:var(--purple)}
        <ellipse cx="132" cy="136" rx="14" ry="7" fill="#3b9dff"><animate attributeName="ry" values="7;2;7" dur="3.2s" repeatCount="indefinite"/></ellipse></g>
   </svg>
   </div>
-  <div class="menu-bottom"><button class="btn pri play" id="m-play">PLAY</button></div>
+  <div class="menu-bottom"><button class="btn pri play" id="m-play">PLAY</button><button class="btn pur solo" id="m-solo">PLAY SOLO</button></div>
   <button class="fitbtn" id="m-fit" aria-label="Outfit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8 3L3 6l2.5 4L8 9v12h8V9l2.5 1L21 6l-5-3c-.5 1.6-2 2.5-4 2.5S8.5 4.6 8 3z"/></svg>OUTFIT</button>
 </section>
 
@@ -271,6 +272,22 @@ input[type=range]{width:100%;accent-color:var(--purple)}
   <div class="opts" id="f-opts"></div>
 </section>
 
+<!-- SOLO PRACTICE -->
+<section class="screen" id="s-solo">
+  <button class="btn sm back" data-go="menu">BACK</button>
+  <h2>SOLO PRACTICE</h2>
+  <p class="note" style="text-align:center">You against bots. Same weapons, same random abilities, same rules.</p>
+  <div class="col" style="margin-top:10px;max-width:520px;width:100%;align-self:center">
+    <label class="f">YOUR NAME<input class="t" id="so-name" maxlength="14" placeholder="Aye Sam" autocomplete="off"></label>
+    <div class="f"><span>GAME MODE</span><div class="seg" id="so-mode"></div></div>
+    <div class="f"><span>BOTS</span><div class="seg" id="so-bots"></div></div>
+    <div class="f"><span>BOT DIFFICULTY</span><div class="seg" id="so-level"></div></div>
+    <div class="f"><span>MAP</span><div class="seg" id="so-map"></div></div>
+    <div class="f"><span>MATCH DURATION (MIN)</span><div class="seg" id="so-dur"></div></div>
+    <button class="btn pri" id="so-go">START MATCH</button>
+  </div>
+</section>
+
 <!-- CREATE -->
 <section class="screen" id="s-create">
   <button class="btn sm back" data-go="play">BACK</button>
@@ -282,6 +299,8 @@ input[type=range]{width:100%;accent-color:var(--purple)}
     <div class="f"><span>MAX PLAYERS</span><div class="seg" id="c-max"></div></div>
     <div class="f"><span>MATCH DURATION (MIN)</span><div class="seg" id="c-dur"></div></div>
     <div class="f"><span>MAP</span><div class="seg" id="c-map"></div></div>
+    <div class="f"><span>BOTS (fill empty spots)</span><div class="seg" id="c-bots"></div></div>
+    <div class="f"><span>BOT DIFFICULTY</span><div class="seg" id="c-level"></div></div>
     <div class="tog on" id="c-abil"><span>Random abilities</span><b>ON</b></div>
     <div class="tog on" id="c-pick"><span>Weapon and object pickups</span><b>ON</b></div>
     <button class="btn pri" id="c-go">CREATE LOBBY</button>
@@ -386,7 +405,8 @@ const $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const MAPS_UI = [{ id: 'factory', name: 'EGG FACTORY' }, { id: 'alley', name: 'NEON ALLEY' }, { id: 'yard', name: 'EGG YARD' }];
 const S = { ws: null, open: false, id: 0, room: null, game: null, screen: 'menu',
-  create: { mode: 'ffa', max: 4, duration: 3, map: 'factory', abilities: true, pickups: true },
+  create: { mode: 'ffa', max: 4, duration: 3, map: 'factory', abilities: true, pickups: true, bots: 0, botLevel: 'normal' },
+  solo: Object.assign({ mode: 'ffa', bots: 3, botLevel: 'normal', map: 'factory', duration: 3 }, (() => { try { return JSON.parse(localStorage.getItem('me_solo')) || {}; } catch (e) { return {}; } })()),
   char: +(localStorage.getItem('me_char') || 0), look: loadLook(), rtt: 0 };
 S.char = S.look.a;
 let deferredInstall = null;
@@ -399,7 +419,7 @@ function saveLook() {
   localStorage.setItem('me_look', JSON.stringify(S.look)); localStorage.setItem('me_char', S.char);
   if (S.id) send({ t: 'look', look: S.look });
 }
-const DEF = { music: true, musicVol: 0.8, sound: true, vib: true, autofire: true, assist: true, lefty: false, scale: 1, view3d: true, sens: 1 };
+const DEF = { music: true, battleMusic: true, musicVol: 0.8, sound: true, vib: true, autofire: true, assist: true, lefty: false, scale: 1, view3d: true, sens: 1 };
 S.set = Object.assign({}, DEF, JSON.parse(localStorage.getItem('me_set') || '{}'));
 function saveSet() { localStorage.setItem('me_set', JSON.stringify(S.set)); applySet(); }
 function applySet() { document.body.classList.toggle('lefty', S.set.lefty); document.documentElement.style.setProperty('--ui', S.set.scale * (innerWidth < 520 ? 0.78 : 1)); }
@@ -418,13 +438,15 @@ function err(msg) { const e = $('#etoast'); e.textContent = msg; e.classList.add
 
 /* ============================ audio ============================ */
 let AC = null, VOLMUL = 1;
-function actx() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } } if (AC.state === 'suspended') AC.resume(); return AC; }
+let OUT = null;
+function actx() { if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
+    try { OUT = AC.createGain(); OUT.gain.value = 1.7; const cp = AC.createDynamicsCompressor(); cp.threshold.value = -14; cp.knee.value = 20; cp.ratio.value = 6; cp.attack.value = 0.003; cp.release.value = 0.2; OUT.connect(cp); cp.connect(AC.destination); } catch (e) { OUT = null; } } if (AC.state === 'suspended') AC.resume(); return AC; }
 function tone(f1, f2, dur, type, vol, delay) {
   if (!S.set.sound) return; const a = actx(); if (!a) return;
   const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
   o.type = type || 'square'; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(Math.max(30, f2), t + dur);
   g.gain.setValueAtTime((vol || .06) * VOLMUL, t); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
-  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + .02);
+  o.connect(g); g.connect(OUT || a.destination); o.start(t); o.stop(t + dur + .02);
 }
 function noise(dur, vol, lp, ftype) {
   if (!S.set.sound) return; const a = actx(); if (!a) return;
@@ -432,7 +454,7 @@ function noise(dur, vol, lp, ftype) {
   for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
   const s = a.createBufferSource(); s.buffer = b; const g = a.createGain(); g.gain.value = vol * VOLMUL;
   const f = a.createBiquadFilter(); f.type = ftype || 'lowpass'; f.frequency.value = lp || 1200;
-  s.connect(f); f.connect(g); g.connect(a.destination); s.start();
+  s.connect(f); f.connect(g); g.connect(OUT || a.destination); s.start();
 }
 const SFX = {
   shot: () => tone(520, 140, .09, 'square', .035), shotMe: () => tone(480, 120, .1, 'square', .06),
@@ -592,12 +614,13 @@ function onMsg(m) {
     case 'hello': S.id = m.id; sessionStorage.setItem('me_tok', m.token); break;
     case 'pong': S.rtt = Math.round(performance.now() - m.c); if (S.room) send({ t: 'rtt', ms: S.rtt }); break;
     case 'err':
-      err(m.msg);
+      S.autoStart = false; err(m.msg);
       if (m.resume === false) { sessionStorage.removeItem('me_tok'); S.room = null; if (S.screen !== 'menu') show('menu'); }
       break;
     case 'left': sessionStorage.removeItem('me_tok'); S.room = null; show('menu'); break;
     case 'room':
       S.room = m.r;
+      if (m.r.phase === 'lobby' && S.autoStart) { S.autoStart = false; send({ t: 'start' }); break; }
       if (m.r.phase === 'lobby') { if (S.screen !== 'lobby') show('lobby'); renderLobby(); }
       break;
     case 'start': initGame(m); break;
@@ -648,6 +671,22 @@ $('#c-mode').onclick = e => { const b = e.target.closest('button'); if (!b) retu
 seg('#c-max', [2, 3, 4, 5, 6, 8].map(n => ({ v: n, l: n })), S.create.max, v => S.create.max = +v);
 seg('#c-dur', [1, 2, 3, 5, 7, 10].map(n => ({ v: n, l: n })), S.create.duration, v => S.create.duration = +v);
 seg('#c-map', MAPS_UI.map(m => ({ v: m.id, l: m.name })), S.create.map, v => S.create.map = v);
+const BOT_COUNTS = [0, 1, 2, 3, 4, 5, 6, 7].map(n => ({ v: n, l: n })), BOT_LEVELS = [{ v: 'easy', l: 'EASY' }, { v: 'normal', l: 'NORMAL' }, { v: 'hard', l: 'HARD' }];
+seg('#c-bots', BOT_COUNTS, S.create.bots, v => S.create.bots = +v);
+seg('#c-level', BOT_LEVELS, S.create.botLevel, v => S.create.botLevel = v);
+// ---- solo practice: create a private lobby with bots and start it straight away
+const saveSolo = () => localStorage.setItem('me_solo', JSON.stringify(S.solo));
+seg('#so-mode', [{ v: 'ffa', l: 'FREE FOR ALL' }, { v: 'tdm', l: 'TEAM DEATHMATCH' }], S.solo.mode, v => { S.solo.mode = v; saveSolo(); });
+seg('#so-bots', BOT_COUNTS.slice(1), S.solo.bots, v => { S.solo.bots = +v; saveSolo(); });
+seg('#so-level', BOT_LEVELS, S.solo.botLevel, v => { S.solo.botLevel = v; saveSolo(); });
+seg('#so-map', MAPS_UI.map(m => ({ v: m.id, l: m.name })), S.solo.map, v => { S.solo.map = v; saveSolo(); });
+seg('#so-dur', [1, 2, 3, 5, 7, 10].map(n => ({ v: n, l: n })), S.solo.duration, v => { S.solo.duration = +v; saveSolo(); });
+$('#m-solo').onclick = () => { $('#so-name').value = localStorage.getItem('me_name') || ''; show('solo'); };
+$('#so-go').onclick = () => {
+  const name = ($('#so-name').value || 'Egg').trim().slice(0, 14) || 'Egg'; localStorage.setItem('me_name', name); saveSolo();
+  S.autoStart = true;
+  send({ t: 'create', name, char: S.char, look: S.look, settings: { roomName: 'SOLO', mode: S.solo.mode, max: 8, duration: S.solo.duration, map: S.solo.map, abilities: true, pickups: true, bots: S.solo.bots, botLevel: S.solo.botLevel } });
+};
 tog($('#c-abil'), true, v => S.create.abilities = v);
 tog($('#c-pick'), true, v => S.create.pickups = v);
 $('#c-go').onclick = () => {
@@ -661,14 +700,14 @@ $('#j-go').onclick = () => {
   send({ t: 'join', code, name, char: S.char, look: S.look });
 };
 function renderSettings() {
-  const rows = [['sound', 'Sound effects'], ['music', 'Music'], ['vib', 'Vibration'], ['view3d', '3D view (third-person)'], ['autofire', 'Auto-fire (aim stick pushed far / crosshair on enemy)'], ['assist', 'Aim assist (touch)'], ['lefty', 'Left-handed layout']];
+  const rows = [['sound', 'Sound effects'], ['music', 'Music'], ['battleMusic', 'Match music (FFA and TDM)'], ['vib', 'Vibration'], ['view3d', '3D view (third-person)'], ['autofire', 'Auto-fire (aim stick pushed far / crosshair on enemy)'], ['assist', 'Aim assist (touch)'], ['lefty', 'Left-handed layout']];
   $('#set-list').innerHTML = rows.map(r => `<div class="tog ${S.set[r[0]] ? 'on' : ''}" data-k="${r[0]}"><span>${r[1]}</span><b>${S.set[r[0]] ? 'ON' : 'OFF'}</b></div>`).join('') +
     `<label class="f">BUTTON SIZE<input type="range" min="0.8" max="1.35" step="0.05" value="${S.set.scale}" id="set-scale"></label>
      <label class="f">MUSIC VOLUME<input type="range" min="0" max="1" step="0.05" value="${S.set.musicVol}" id="set-music"></label>
      <label class="f">LOOK SENSITIVITY (3D)<input type="range" min="0.5" max="2" step="0.1" value="${S.set.sens}" id="set-sens"></label>
      ${deferredInstall ? '<button class="btn sm pri" id="set-install">INSTALL APP</button>' : ''}
      <button class="btn sm" id="set-reset">RESET CONTROLS</button>`;
-  $$('#set-list .tog').forEach(el => el.onclick = () => { S.set[el.dataset.k] = !S.set[el.dataset.k]; saveSet(); renderSettings(); if (el.dataset.k === 'sound') sfx('pick'); });
+  $$('#set-list .tog').forEach(el => el.onclick = () => { S.set[el.dataset.k] = !S.set[el.dataset.k]; saveSet(); renderSettings(); if (el.dataset.k === 'sound') sfx('pick'); if (typeof Music !== 'undefined') Music.sync(); });
   $('#set-scale').oninput = e => { S.set.scale = +e.target.value; saveSet(); };
   if ($('#set-install')) $('#set-install').onclick = async () => { const ev = deferredInstall; deferredInstall = null; try { await ev.prompt(); } catch (e) { /* user closed it */ } renderSettings(); };
   $('#set-music').oninput = e => { S.set.musicVol = +e.target.value; saveSet(); };
@@ -721,13 +760,15 @@ function renderLobbySettings(host, st) {
   }
   const key = JSON.stringify(st);
   if (box.dataset.k === key) return; box.dataset.k = key;
-  box.innerHTML = `<div class="seg" id="ls-mode"></div><div class="f"><span>MAX PLAYERS</span><div class="seg" id="ls-max"></div></div><div class="f"><span>DURATION (MIN)</span><div class="seg" id="ls-dur"></div></div><div class="f"><span>MAP</span><div class="seg" id="ls-map"></div></div>
+  box.innerHTML = `<div class="seg" id="ls-mode"></div><div class="f"><span>MAX PLAYERS</span><div class="seg" id="ls-max"></div></div><div class="f"><span>DURATION (MIN)</span><div class="seg" id="ls-dur"></div></div><div class="f"><span>MAP</span><div class="seg" id="ls-map"></div></div><div class="f"><span>BOTS</span><div class="seg" id="ls-bots"></div></div><div class="f"><span>BOT DIFFICULTY</span><div class="seg" id="ls-level"></div></div>
     <div class="tog" id="ls-abil"><span>Random abilities</span><b>ON</b></div><div class="tog" id="ls-pick"><span>Weapon and object pickups</span><b>ON</b></div>`;
   const set = p => send({ t: 'settings', settings: p });
   seg('#ls-mode', [{ v: 'ffa', l: 'FREE FOR ALL' }, { v: 'tdm', l: 'TEAM DEATHMATCH' }], st.mode, v => set({ mode: v }));
   seg('#ls-max', [2, 3, 4, 5, 6, 8].map(n => ({ v: n, l: n })), st.max, v => set({ max: +v }));
   seg('#ls-dur', [1, 2, 3, 5, 7, 10].map(n => ({ v: n, l: n })), st.duration, v => set({ duration: +v }));
   seg('#ls-map', MAPS_UI.map(m => ({ v: m.id, l: m.name })), st.map, v => set({ map: v }));
+  seg('#ls-bots', BOT_COUNTS, st.bots || 0, v => set({ bots: +v }));
+  seg('#ls-level', BOT_LEVELS, st.botLevel || 'normal', v => set({ botLevel: v }));
   tog($('#ls-abil'), st.abilities, v => set({ abilities: v })); tog($('#ls-pick'), st.pickups, v => set({ pickups: v }));
 }
 $('#l-leave').onclick = () => send({ t: 'leave' });
