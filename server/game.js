@@ -5,6 +5,7 @@ const { ABILITIES, ABILITY_IDS } = require('./data/abilities');
 const { MAPS } = require('./data/maps');
 
 const TICK = 30, DT = 1 / TICK;
+const bots = require('./bots');
 const BASE_SPEED = 230, PLAYER_R = 18, MAX_HP = 100;
 const RESPAWN = 3.5, SPAWN_INV = 2;
 const REVEAL = { listen: 3.5, at: 6.5, end: 10, plain: 4 };
@@ -71,6 +72,8 @@ class Game {
       ai++;
       this.players.set(p.id, p);
     }
+    this.bots = [...this.players.values()].filter(p => p.bot);
+    this.bots.forEach(b => bots.initBot(b));
     if (this.pickupsOn) this.initPickups();
     this.ev('feed', { text: 'Match starting. Nobody knows what they are holding...' });
   }
@@ -82,7 +85,7 @@ class Game {
       q: [], lastIn: { s: 0, mx: 0, my: 0, a: 0, f: false },
       weapon: 'pistol', ammo: WEAPONS.pistol.mag, reserve: 0, reloadT: 0, nextShot: 0,
       kx: 0, ky: 0, airT: 0, jumpCd: 0, ability: null, meter: 35, st: {}, shield: 0, shieldUntil: 0,
-      respawnT: 0, spawnInv: 0, killedBy: null, killMsg: '', connected: true,
+      respawnT: 0, spawnInv: 0, killedBy: null, killMsg: '', connected: true, bot: !!lp.bot, level: lp.level || 'normal',
       stats: { kills: 0, deaths: 0, damage: 0, abil: 0, pickups: 0 }
     };
   }
@@ -482,6 +485,7 @@ class Game {
         if (this.phaseT >= REVEAL.end) this.goLive();
       } else if (this.phaseT >= REVEAL.plain) this.goLive();
     }
+    if (this.bots.length && this.phase === 'live') for (const b of this.bots) bots.think(this, b, DT);
     for (const p of this.players.values()) this.updatePlayer(p);
     if (this.phase === 'live') {
       this.timeLeft -= DT;
@@ -525,7 +529,7 @@ class Game {
     this.phase = 'ended'; this.timeLeft = 0;
     for (const p of this.players.values()) { p.fire = false; }
     const list = [...this.players.values()].map(p => ({
-      id: p.id, name: p.name, char: p.char, team: p.team, kills: p.stats.kills, deaths: p.stats.deaths,
+      id: p.id, name: p.name, char: p.char, look: p.look, bot: !!p.bot, team: p.team, kills: p.stats.kills, deaths: p.stats.deaths,
       damage: p.stats.damage, abil: p.stats.abil, pickups: p.stats.pickups, ability: p.ability
     })).sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.damage - a.damage);
     let draw = false, winTeam = null;

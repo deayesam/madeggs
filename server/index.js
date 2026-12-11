@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { Game, TICK } = require('./game');
+const { makeBots, LEVELS } = require('./bots');
 const { MAPS, MAP_LIST } = require('./data/maps');
 const { WEAPON_INFO } = require('./data/weapons');
 const { ABILITY_INFO } = require('./data/abilities');
@@ -54,6 +55,8 @@ function cleanSettings(s, cur, count) {
   if (typeof s.map === 'string' && MAPS[s.map]) out.map = s.map;
   if (typeof s.abilities === 'boolean') out.abilities = s.abilities;
   if (typeof s.pickups === 'boolean') out.pickups = s.pickups;
+  if (Number.isFinite(+s.bots)) out.bots = Math.max(0, Math.min(7, Math.round(+s.bots)));
+  if (typeof s.botLevel === 'string' && LEVELS[s.botLevel]) out.botLevel = s.botLevel;
   return out;
 }
 
@@ -90,21 +93,31 @@ function startMsg(r, lp) {
   };
 }
 
+// bots join the weaker team first, exactly as startMatch assigns them
+function botCount(r, humans) { return Math.max(0, Math.min(r.settings.bots | 0, 8 - humans)); }
 function canStart(r) {
   const on = [...r.players.values()].filter(p => p.connected);
-  if (on.length < 2) return 'Need at least 2 players.';
+  const nb = botCount(r, on.length);
+  if (on.length + nb < 2) return 'Need at least 2 players (or add bots).';
   if (on.some(p => p.id !== r.hostId && !p.ready)) return 'Everyone must be READY first.';
   if (r.settings.mode === 'tdm') {
     const c = [0, 0]; on.forEach(p => c[p.team]++);
+    for (let i = 0; i < nb; i++) c[c[0] <= c[1] ? 0 : 1]++;
     if (!c[0] || !c[1]) return 'Team Deathmatch needs players on both teams.';
   }
   return null;
 }
 function startMatch(r) {
   const lobby = [...r.players.values()].filter(p => p.connected);
+  const nb = botCount(r, lobby.length);
+  if (nb) {
+    const c = [0, 0]; lobby.forEach(p => c[p.team]++);
+    const made = makeBots(nb, r.settings.botLevel, nextId, c, r.settings.mode === 'tdm', lobby.map(p => p.name));
+    nextId += nb; lobby.push(...made);
+  }
   r.game = new Game(r.settings, lobby);
   r.phase = 'match';
-  for (const p of lobby) send(p.ws, startMsg(r, p));
+  for (const p of lobby) if (!p.bot) send(p.ws, startMsg(r, p));
   pushRoom(r);
 }
 function removePlayer(r, lp) {
@@ -142,7 +155,7 @@ function handle(ws, m) {
     if (ws.lp) return;
     if (rooms.size > 300) return send(ws, { t: 'err', msg: 'Server is full. Try again soon.' });
     const code = newCode(); if (!code) return;
-    const base = { roomName: 'MAD ROOM', mode: 'ffa', max: 4, duration: 3, map: 'factory', abilities: true, pickups: true };
+    const base = { roomName: 'MAD ROOM', mode: 'ffa', max: 4, duration: 3, map: 'factory', abilities: true, pickups: true, bots: 0, botLevel: 'normal' };
     const r = { code, phase: 'lobby', hostId: 0, settings: base, players: new Map(), game: null };
     r.settings = cleanSettings(m.settings, base, 1);
     rooms.set(code, r);
