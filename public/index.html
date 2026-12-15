@@ -151,6 +151,7 @@ body.v3 #st-aim{display:none!important}
 #h-timer{font-family:var(--disp);font-size:26px;padding:4px 14px;border-radius:12px;background:rgba(11,9,18,.8);border:2px solid var(--line);min-width:96px;text-align:center}
 #h-timer.low{color:var(--danger);animation:pulse .5s infinite alternate}
 @keyframes pulse{to{transform:scale(1.08)}}
+#minimap{position:absolute;right:max(10px,env(safe-area-inset-right));top:calc(max(8px,env(safe-area-inset-top)) + 46px);border-radius:10px;border:2px solid var(--line);background:#000;opacity:.92;display:none}
 #h-sb{position:absolute;z-index:5;right:max(10px,env(safe-area-inset-right));top:max(8px,env(safe-area-inset-top));pointer-events:auto;padding:8px 12px;border-radius:10px;border:2px solid var(--line);background:rgba(11,9,18,.72);font-size:14px}
 #h-feed{position:absolute;left:max(10px,env(safe-area-inset-left));top:max(52px,calc(env(safe-area-inset-top) + 46px));display:flex;flex-direction:column;gap:4px;max-width:46vw}
 #h-feed div{font-size:12px;font-weight:700;background:rgba(11,9,18,.7);padding:4px 8px;border-radius:8px;border-left:3px solid var(--gold);animation:fin .2s}
@@ -367,6 +368,7 @@ input[type=range]{width:100%;accent-color:var(--purple)}
     <div id="dmgflash"></div>
     <div id="h-top"><div class="sc" id="h-l"></div><div id="h-timer">00:00</div><div class="sc" id="h-r"></div></div>
     <button id="h-sb">SCORES</button>
+    <canvas id="minimap"></canvas>
     <div id="h-feed"></div>
     <div id="h-toast"></div>
     <div class="rotate" id="h-rot">Rotate your phone sideways for a wider view</div>
@@ -403,7 +405,7 @@ const TEAM = [{ n: 'TEAM MAD', c: '#ff4d7e' }, { n: 'TEAM EGGS', c: '#5ee7ff' }]
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const MAPS_UI = [{ id: 'factory', name: 'EGG FACTORY' }, { id: 'alley', name: 'NEON ALLEY' }, { id: 'yard', name: 'EGG YARD' }];
+const MAPS_UI = [{ id: 'factory', name: 'EGG FACTORY' }, { id: 'alley', name: 'NEON ALLEY' }, { id: 'yard', name: 'EGG YARD' }, { id: 'downtown', name: 'DOWNTOWN' }];
 const S = { ws: null, open: false, id: 0, room: null, game: null, screen: 'menu',
   create: { mode: 'ffa', max: 4, duration: 3, map: 'factory', abilities: true, pickups: true, bots: 0, botLevel: 'normal' },
   solo: Object.assign({ mode: 'ffa', bots: 3, botLevel: 'normal', map: 'factory', duration: 3 }, (() => { try { return JSON.parse(localStorage.getItem('me_solo')) || {}; } catch (e) { return {}; } })()),
@@ -419,7 +421,7 @@ function saveLook() {
   localStorage.setItem('me_look', JSON.stringify(S.look)); localStorage.setItem('me_char', S.char);
   if (S.id) send({ t: 'look', look: S.look });
 }
-const DEF = { music: true, battleMusic: true, musicVol: 0.8, sound: true, vib: true, autofire: true, assist: true, lefty: false, scale: 1, view3d: true, sens: 1 };
+const DEF = { minimap: true, music: true, battleMusic: true, musicVol: 0.8, sound: true, vib: true, autofire: true, assist: true, lefty: false, scale: 1, view3d: true, sens: 1 };
 S.set = Object.assign({}, DEF, JSON.parse(localStorage.getItem('me_set') || '{}'));
 function saveSet() { localStorage.setItem('me_set', JSON.stringify(S.set)); applySet(); }
 function applySet() { document.body.classList.toggle('lefty', S.set.lefty); document.documentElement.style.setProperty('--ui', S.set.scale * (innerWidth < 520 ? 0.78 : 1)); }
@@ -700,7 +702,7 @@ $('#j-go').onclick = () => {
   send({ t: 'join', code, name, char: S.char, look: S.look });
 };
 function renderSettings() {
-  const rows = [['sound', 'Sound effects'], ['music', 'Music'], ['battleMusic', 'Match music (FFA and TDM)'], ['vib', 'Vibration'], ['view3d', '3D view (third-person)'], ['autofire', 'Auto-fire (aim stick pushed far / crosshair on enemy)'], ['assist', 'Aim assist (touch)'], ['lefty', 'Left-handed layout']];
+  const rows = [['sound', 'Sound effects'], ['music', 'Music'], ['minimap', 'Minimap'], ['battleMusic', 'Match music (FFA and TDM)'], ['vib', 'Vibration'], ['view3d', '3D view (third-person)'], ['autofire', 'Auto-fire (aim stick pushed far / crosshair on enemy)'], ['assist', 'Aim assist (touch)'], ['lefty', 'Left-handed layout']];
   $('#set-list').innerHTML = rows.map(r => `<div class="tog ${S.set[r[0]] ? 'on' : ''}" data-k="${r[0]}"><span>${r[1]}</span><b>${S.set[r[0]] ? 'ON' : 'OFF'}</b></div>`).join('') +
     `<label class="f">BUTTON SIZE<input type="range" min="0.8" max="1.35" step="0.05" value="${S.set.scale}" id="set-scale"></label>
      <label class="f">MUSIC VOLUME<input type="range" min="0" max="1" step="0.05" value="${S.set.musicVol}" id="set-music"></label>
@@ -828,6 +830,7 @@ addEventListener('resize', () => { if (G) resize(); });
 
 /* ---- static floor, pre-rendered ---- */
 function buildFloor() {
+  if (G.map.decor.theme === 'city') return buildFloorCity();
   if (G.map.decor.theme === 'outdoor') return buildFloorOutdoor();
   const { W, H, walls, decor } = G.map, k = 1.6;
   const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
@@ -904,6 +907,109 @@ function buildFloorOutdoor() {
     for (let py = 0; py <= H; py += 60) { x.fillRect(0, py - 3, 6, 6); x.fillRect(W - 6, py - 3, 6, 6); }
   }
   G.floor = c; G.floorK = k;
+}
+
+/* City map (Downtown District): sidewalks, lawns, parking lots, plazas, striped curbs, asphalt roads with lane lines and crosswalks.
+   This is also the floor texture for the 3D view and the whole picture in the 2D fallback. */
+function buildFloorCity() {
+  const { W, H, walls, decor } = G.map, k = decor.floorK || 0.8;
+  const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+  const x = c.getContext('2d'); x.scale(k, k);
+  let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const roads = decor.roads || [], blocks = decor.blocks || [];
+  const VR = roads.filter(r => r.v).map(r => r.x + r.w / 2), HR = roads.filter(r => !r.v).map(r => r.y + r.h / 2);
+  const RW = roads.length ? (roads[0].v ? roads[0].w : roads[0].h) : 150;
+  x.fillStyle = '#c4c0b4'; x.fillRect(0, 0, W, H);
+  const blot = (b, col, n) => { for (let i = 0; i < n; i++) { const r = 10 + rnd() * 26; x.fillStyle = col; x.beginPath(); x.ellipse(b.x + 20 + rnd() * (b.w - 40), b.y + 20 + rnd() * (b.h - 40), r, r * 0.6, rnd() * 3, 0, 6.3); x.fill(); } };
+  blocks.forEach(b => {
+    if (b.k === 'park') {
+      x.fillStyle = '#6fbf4a'; x.fillRect(b.x, b.y, b.w, b.h); blot(b, 'rgba(50,110,30,.18)', 14); blot(b, 'rgba(190,230,110,.18)', 10);
+      x.fillStyle = '#e0d2a6'; x.fillRect(b.x + b.w / 2 - 20, b.y, 40, b.h); x.fillRect(b.x, b.y + b.h / 2 - 20, b.w, 40);
+    } else if (b.k === 'plaza') {
+      x.fillStyle = '#e8e0cf'; x.fillRect(b.x, b.y, b.w, b.h); x.strokeStyle = '#cfc6b0'; x.lineWidth = 2;
+      for (let gx = b.x; gx <= b.x + b.w; gx += 40) { x.beginPath(); x.moveTo(gx, b.y); x.lineTo(gx, b.y + b.h); x.stroke(); }
+      for (let gy = b.y; gy <= b.y + b.h; gy += 40) { x.beginPath(); x.moveTo(b.x, gy); x.lineTo(b.x + b.w, gy); x.stroke(); }
+    } else if (b.k === 'food') {
+      x.fillStyle = '#4a4d55'; x.fillRect(b.x, b.y, b.w, b.h); x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 3;
+      for (let gx = b.x + 20; gx < b.x + b.w - 10; gx += 46) { x.beginPath(); x.moveTo(gx, b.y + 8); x.lineTo(gx, b.y + 70); x.moveTo(gx, b.y + b.h - 8); x.lineTo(gx, b.y + b.h - 70); x.stroke(); }
+    } else if (b.k === 'gas') {
+      x.fillStyle = '#b8b5ad'; x.fillRect(b.x, b.y, b.w, b.h); x.strokeStyle = '#e8c33a'; x.lineWidth = 4; x.setLineDash([22, 14]); x.strokeRect(b.x + 16, b.y + 16, b.w - 32, b.h - 32); x.setLineDash([]);
+    } else {
+      x.fillStyle = '#cfcabd'; x.fillRect(b.x, b.y, b.w, b.h); x.fillStyle = '#8cc957'; x.fillRect(b.x + 16, b.y + 16, b.w - 32, b.h - 32);
+      blot({ x: b.x + 16, y: b.y + 16, w: b.w - 32, h: b.h - 32 }, 'rgba(60,120,30,.16)', 8); blot({ x: b.x + 16, y: b.y + 16, w: b.w - 32, h: b.h - 32 }, 'rgba(200,235,120,.16)', 6);
+    }
+  });
+  roads.forEach(r => {
+    x.fillStyle = '#3b3e46'; x.fillRect(r.x, r.y, r.w, r.h);
+    for (let i = 0; i < r.w * r.h / 260; i++) { x.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,.05)' : 'rgba(0,0,0,.1)'; x.fillRect(r.x + rnd() * r.w, r.y + rnd() * r.h, 2 + rnd() * 3, 2); }
+    x.lineWidth = 3; x.strokeStyle = '#e9e9e9'; x.setLineDash([]);
+    if (r.v) { x.beginPath(); x.moveTo(r.x + 10, r.y); x.lineTo(r.x + 10, r.y + r.h); x.moveTo(r.x + r.w - 10, r.y); x.lineTo(r.x + r.w - 10, r.y + r.h); x.stroke(); }
+    else { x.beginPath(); x.moveTo(r.x, r.y + 10); x.lineTo(r.x + r.w, r.y + 10); x.moveTo(r.x, r.y + r.h - 10); x.lineTo(r.x + r.w, r.y + r.h - 10); x.stroke(); }
+    x.strokeStyle = '#e8b923'; x.lineWidth = 4; x.setLineDash([34, 26]); x.beginPath();
+    if (r.v) { x.moveTo(r.x + r.w / 2, r.y); x.lineTo(r.x + r.w / 2, r.y + r.h); } else { x.moveTo(r.x, r.y + r.h / 2); x.lineTo(r.x + r.w, r.y + r.h / 2); }
+    x.stroke(); x.setLineDash([]);
+  });
+  VR.forEach(vx => HR.forEach(hy => {
+    x.fillStyle = '#3b3e46'; x.fillRect(vx - RW / 2, hy - RW / 2, RW, RW);
+    x.fillStyle = 'rgba(241,241,241,.88)';
+    for (let i = -RW / 2 + 10; i < RW / 2 - 10; i += 16) {
+      x.fillRect(vx + i, hy - RW / 2 - 34, 9, 26); x.fillRect(vx + i, hy + RW / 2 + 8, 9, 26);
+      x.fillRect(vx - RW / 2 - 34, hy + i, 26, 9); x.fillRect(vx + RW / 2 + 8, hy + i, 26, 9);
+    }
+  }));
+  x.lineWidth = 6;
+  blocks.forEach(b => {
+    x.setLineDash([12, 12]); x.lineDashOffset = 0; x.strokeStyle = '#ee8c3c'; x.strokeRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
+    x.lineDashOffset = 12; x.strokeStyle = '#ffffff'; x.strokeRect(b.x - 3, b.y - 3, b.w + 6, b.h + 6);
+  });
+  x.setLineDash([]); x.lineDashOffset = 0;
+  (decor.graffiti || []).forEach(g => { x.save(); x.translate(g.x, g.y); x.rotate(g.rot); x.font = `${g.s}px Bungee, Impact, sans-serif`; x.textAlign = 'center'; x.fillStyle = g.c + 'cc'; x.fillText(g.text, 0, 0); x.restore(); });
+  const lm = decor.landmark;
+  if (lm) for (let tx = lm.x - 190; tx < lm.x + 190; tx += 40) for (let ty = lm.y - 120; ty < lm.y + 120; ty += 40) { x.fillStyle = ((tx - lm.x + 190) / 40 + (ty - lm.y + 120) / 40) % 2 ? '#f4efe2' : '#d6342a'; x.fillRect(tx, ty, 40, 40); }
+  walls.forEach(w => { if (w.m === 'trunk') return; const o = Math.min(20, (w.h3 || 40) * 0.1); x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(w.x + o, w.y + o * 1.5, w.w, w.h); });
+  walls.forEach(w => {
+    if (w.m === 'trunk') return;
+    x.fillStyle = w.c || '#999999'; x.fillRect(w.x, w.y, w.w, w.h);
+    if (w.car === 'bus') { x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(w.x + 4, w.y + 4, w.w - 8, 6); x.fillStyle = '#1f2b38'; for (let s = 14; s < w.w - 30; s += 22) x.fillRect(w.x + s, w.y + 2, 14, 5); }
+    else if (w.car) { const lng = w.w >= w.h; x.fillStyle = '#27323f'; if (lng) x.fillRect(w.x + w.w * 0.27, w.y + 5, w.w * 0.42, w.h - 10); else x.fillRect(w.x + 5, w.y + w.h * 0.27, w.w - 10, w.h * 0.42); }
+    else { x.fillStyle = 'rgba(255,255,255,.16)'; x.fillRect(w.x, w.y, w.w, Math.min(4, w.h)); }
+    x.strokeStyle = 'rgba(0,0,0,.5)'; x.lineWidth = 1.5; x.strokeRect(w.x, w.y, w.w, w.h);
+  });
+  const TC = ['#58b030', '#79c93b', '#e8a22a', '#2fbf8f', '#4fa83a', '#d9772b'];
+  (decor.trees || []).forEach(t => { const r = 20 * (t[2] || 1); x.fillStyle = 'rgba(0,0,0,.2)'; x.beginPath(); x.arc(t[0] + 6, t[1] + 8, r, 0, 6.3); x.fill(); x.fillStyle = TC[t[3] % TC.length]; x.beginPath(); x.arc(t[0], t[1], r, 0, 6.3); x.fill(); x.fillStyle = 'rgba(255,255,255,.18)'; x.beginPath(); x.arc(t[0] - r * 0.3, t[1] - r * 0.3, r * 0.5, 0, 6.3); x.fill(); });
+  if (decor.fence) {
+    x.strokeStyle = '#4a4f57'; x.lineWidth = 4; x.strokeRect(2, 2, W - 4, H - 4); x.fillStyle = '#2d3138';
+    for (let px = 0; px <= W; px += 60) { x.fillRect(px - 3, 0, 6, 6); x.fillRect(px - 3, H - 6, 6, 6); }
+    for (let py = 0; py <= H; py += 60) { x.fillRect(0, py - 3, 6, 6); x.fillRect(W - 6, py - 3, 6, 6); }
+  }
+  G.floor = c; G.floorK = k;
+}
+
+/* Minimap: the floor picture shrunk down, plus you, your team, nearby enemies (radar range) and weapon pickups. */
+function drawMinimap(me, mx, my, others) {
+  const el = $('#minimap'); if (!el) return;
+  if (S.set.minimap === false || !G.floor || !G.map) { el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  const W = G.map.W, H = G.map.H, mw = innerWidth < innerHeight ? 110 : 150, mh = Math.round(mw * H / W);
+  if (el.width !== mw * 2 || el.height !== mh * 2) { el.width = mw * 2; el.height = mh * 2; el.style.width = mw + 'px'; el.style.height = mh + 'px'; G.miniBg = null; }
+  if (!G.miniBg) {
+    const bg = document.createElement('canvas'); bg.width = mw * 2; bg.height = mh * 2; const bx = bg.getContext('2d');
+    bx.drawImage(G.floor, 0, 0, bg.width, bg.height); bx.fillStyle = 'rgba(0,0,0,.3)'; bx.fillRect(0, 0, bg.width, bg.height); G.miniBg = bg;
+  }
+  const q = el.getContext('2d'), s = (mw * 2) / W, RANGE = 520, mine = G.players[G.you];
+  q.drawImage(G.miniBg, 0, 0);
+  q.fillStyle = '#ffcb2f'; (G.pickups || []).forEach(p => { if (p[3] === 'weapon' && p[4]) q.fillRect(p[1] * s - 2, p[2] * s - 2, 4, 4); });
+  q.strokeStyle = 'rgba(255,255,255,.22)'; q.lineWidth = 1; q.beginPath(); q.arc(mx * s, my * s, RANGE * s, 0, 6.3); q.stroke();
+  (others || []).forEach(o => {
+    if (o.isMe || o.clone || !o.al) return;
+    const pl = G.players[o.i], mate = G.mode === 'tdm' && pl && mine && pl.team === mine.team;
+    if (!mate && Math.hypot(o.x - mx, o.y - my) > RANGE) return;
+    q.fillStyle = mate ? TEAM[pl.team].c : '#ff4d5e'; q.strokeStyle = '#000'; q.lineWidth = 2;
+    q.beginPath(); q.arc(o.x * s, o.y * s, 5, 0, 6.3); q.fill(); q.stroke();
+  });
+  const a = typeof G.aim === 'number' ? G.aim : 0;
+  q.save(); q.translate(mx * s, my * s); q.rotate(a); q.fillStyle = '#ffffff'; q.strokeStyle = '#000'; q.lineWidth = 2;
+  q.beginPath(); q.moveTo(10, 0); q.lineTo(-6, -6); q.lineTo(-3, 0); q.lineTo(-6, 6); q.closePath(); q.fill(); q.stroke(); q.restore();
 }
 
 /* ---- controls ---- */
@@ -1153,6 +1259,7 @@ function frame(now) {
   const others = computeOthers(now).map(o => o.i === G.you ? Object.assign(o, { x: mx, y: my, a: G.aim, isMe: true, r: me.r, air: G.air > 0 ? 1 : 0 }) : o);
   G.others = others;
   stepSounds(now, me, mx, my);
+  drawMinimap(me, mx, my, others);
   if (G.use3d) return frame3d(now, mx, my, others, me);
   // camera
   const vw = cw / sc / 2, vh = ch / sc / 2;

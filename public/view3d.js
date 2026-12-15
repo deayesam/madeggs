@@ -79,6 +79,7 @@ const V3 = (function () {
     const T = THREE, map = G0.map, W = map.W, H = map.H;
     clear();
     scene = scene || new T.Scene();
+    if (map.decor && map.decor.theme === 'city') return buildCity(G0);
     if (map.decor && map.decor.theme === 'outdoor') return buildOutdoor(G0);
     scene.background = new T.Color(0x05030a);
     scene.fog = new T.Fog(0x0b0716, 520, 1700);
@@ -822,24 +823,20 @@ const V3 = (function () {
   }
   function addFence(W, H) {
     const T = THREE, post = new T.MeshLambertMaterial({ color: 0x4b525c });
-    const ct = chainTexture();
+    const ct = chainTexture(), posts = inst(gbox(3.6, 54, 3.6), post, 600);
     [[0, 0, W, 0], [W, 0, W, H], [W, H, 0, H], [0, H, 0, 0]].forEach(function (sd) {
       const x0 = sd[0], z0 = sd[1], x1 = sd[2], z1 = sd[3], L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L, alongX = Math.abs(ux) > 0.5;
-      for (let s = 0; s <= L + 0.1; s += 60) { const p = new T.Mesh(gbox(3.6, 54, 3.6), post); p.position.set(x0 + ux * s, 27, z0 + uz * s); scene.add(p); }
+      for (let s = 0; s <= L + 0.1; s += 60) posts.add(x0 + ux * s, 27, z0 + uz * s, 1, 1, 1, 0, 0, 0);
       [52, 28, 4].forEach(function (y) { const r = new T.Mesh(alongX ? gbox(L, 1.6, 1.6) : gbox(1.6, 1.6, L), post); r.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); scene.add(r); });
       const t = ct.clone(); t.needsUpdate = true; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(L / 14, 46 / 14);
       const pl = new T.Mesh(new T.PlaneGeometry(L, 46), new T.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.3, side: T.DoubleSide }));
       pl.geometry.userData.own = true; pl.position.set((x0 + x1) / 2, 27, (z0 + z1) / 2); if (!alongX) pl.rotation.y = Math.PI / 2; scene.add(pl);
     });
+    posts.done();
   }
 
-  function buildOutdoor(G0) {
-    const T = THREE, map = G0.map, W = map.W, H = map.H, decor = map.decor;
-    scene.background = new T.Color(0xd8e8f2);
-    scene.fog = new T.Fog(0xd8e8f2, 1500, 3600);
-    scene.add(new T.AmbientLight(0xffffff, 0.62));
-    const sun = new T.DirectionalLight(0xfff0d0, 0.95); sun.position.set(W / 2 + 1200, 1000, H / 2 - 900); scene.add(sun);
-    scene.add(new T.HemisphereLight(0xbfe0ff, 0x6b5b3a, 0.35));
+  function addSky(W, H) {
+    const T = THREE;
     scene.add(skyDome(W, H));
     const sunDisc = new T.Mesh(gsph(90), new T.MeshBasicMaterial({ color: 0xfff6c8, fog: false })); sunDisc.position.set(W / 2 + 2600, 2100, H / 2 - 3300); scene.add(sunDisc);
     // clouds
@@ -854,6 +851,183 @@ const V3 = (function () {
       const b = new T.Mesh(gbox(bw, bh, 120 + (i * 29) % 80), new T.MeshLambertMaterial({ color: i % 2 ? 0x9aa8ba : 0x8e9fb3 }));
       b.position.set(W / 2 + Math.cos(a) * r, bh / 2, H / 2 + Math.sin(a) * r); b.rotation.y = -a; scene.add(b);
     }
+  }
+  function addCanopy(decor) {
+    const T = THREE;
+    if (decor.canopy) {
+      const cn = decor.canopy, slab = new T.Mesh(gbox(cn.w + 16, 5, cn.h + 16), new T.MeshLambertMaterial({ color: 0xc0392b }));
+      slab.position.set(cn.x + cn.w / 2, cn.z + 2, cn.y + cn.h / 2); scene.add(slab);
+      const band = new T.Mesh(gbox(cn.w + 18, 1.8, cn.h + 18), new T.MeshLambertMaterial({ color: 0xffffff })); band.position.set(cn.x + cn.w / 2, cn.z - 1.4, cn.y + cn.h / 2); scene.add(band);
+      [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].forEach(function (f) { const l = new T.Mesh(gbox(14, 1, 14), new T.MeshBasicMaterial({ color: 0xfff6c2 })); l.position.set(cn.x + cn.w * f[0], cn.z - 2.6, cn.y + cn.h * f[1]); scene.add(l); });
+    }
+  }
+
+  /* ---------- city map (Downtown District): merged geometry + instancing so a big map stays light on phones ---------- */
+  function inst(geo, mat, max) {
+    const T = THREE, mesh = new T.InstancedMesh(geo, mat, max), d = new T.Object3D(), col = new T.Color();
+    let n = 0; mesh.frustumCulled = false;
+    return {
+      add: function (x, y, z, sx, sy, sz, rx, ry, rz, hex) {
+        if (n >= max) return;
+        d.position.set(x, y, z); d.rotation.set(rx || 0, ry || 0, rz || 0); d.scale.set(sx, sy, sz); d.updateMatrix();
+        mesh.setMatrixAt(n, d.matrix); if (hex != null) mesh.setColorAt(n, col.set(hex)); n++;
+      },
+      done: function () { mesh.count = n; mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true; if (n) scene.add(mesh); }
+    };
+  }
+  function cityTex(kind) {
+    return canvasTex('city-' + kind, 64, 64, function (x) {
+      const win = function (wx, wy, ww, wh, lit) {
+        x.fillStyle = '#f7f7f7'; x.fillRect(wx - 3, wy - 3, ww + 6, wh + 6); x.fillStyle = lit ? '#ffe9a0' : '#2b3d57'; x.fillRect(wx, wy, ww, wh);
+        x.fillStyle = 'rgba(255,255,255,0.28)'; x.fillRect(wx, wy, ww, 3); x.fillStyle = '#e2e2e2'; x.fillRect(wx - 4, wy + wh + 3, ww + 8, 3);
+      };
+      if (kind === 'brick') {
+        x.fillStyle = '#8f8f8f'; x.fillRect(0, 0, 64, 64);
+        for (let r = 0; r < 8; r++) for (let i = -1; i < 3; i++) { const g = 215 + ((r * 7 + i * 13) % 5) * 8; x.fillStyle = 'rgb(' + g + ',' + g + ',' + g + ')'; x.fillRect(i * 32 + (r % 2) * 16 + 1, r * 8 + 1, 30, 6); }
+        win(20, 16, 24, 30, false);
+      } else if (kind === 'plaster') {
+        x.fillStyle = '#f5f1e8'; x.fillRect(0, 0, 64, 64);
+        for (let i = 0; i < 30; i++) { x.fillStyle = 'rgba(120,110,90,0.07)'; x.beginPath(); x.ellipse((i * 29) % 64, (i * 47) % 64, 6 + (i % 5), 4 + (i % 3), 0, 0, 6.3); x.fill(); }
+        win(20, 16, 24, 30, false);
+      } else if (kind === 'concrete') {
+        x.fillStyle = '#e6e6e6'; x.fillRect(0, 0, 64, 64);
+        for (let i = 0; i < 140; i++) { x.fillStyle = i % 2 ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.16)'; x.fillRect((i * 37) % 64, (i * 53) % 64, 2, 2); }
+        win(22, 22, 20, 20, false);
+      } else { // tower
+        x.fillStyle = '#ececec'; x.fillRect(0, 0, 64, 64);
+        [[8, 8], [36, 8], [8, 36], [36, 36]].forEach(function (p, i) { win(p[0], p[1], 20, 18, i === 1 || i === 2); });
+      }
+    });
+  }
+  function signTex(s) {
+    const key = 'sign|' + s.text + '|' + s.bg + '|' + s.fg + '|' + (s.t2 || '') + '|' + Math.round(s.h / s.w * 100);
+    if (TEX[key]) return TEX[key];
+    const cw = 512, ch = Math.max(64, Math.round(cw * s.h / s.w)), c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const x = c.getContext('2d');
+    x.fillStyle = s.bg; x.fillRect(0, 0, cw, ch); x.strokeStyle = 'rgba(255,255,255,0.55)'; x.lineWidth = 6; x.strokeRect(6, 6, cw - 12, ch - 12);
+    x.fillStyle = s.fg; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const fit = function (txt, maxH, maxW) { let px = maxH; x.font = '900 ' + px + 'px Bungee, Impact, Arial Black, sans-serif'; while (px > 10 && x.measureText(txt).width > maxW) { px -= 2; x.font = '900 ' + px + 'px Bungee, Impact, Arial Black, sans-serif'; } };
+    if (s.t2) { fit(s.text, ch * 0.5, cw * 0.9); x.fillText(s.text, cw / 2, ch * 0.4); fit(s.t2, ch * 0.2, cw * 0.86); x.globalAlpha = 0.9; x.fillText(s.t2, cw / 2, ch * 0.8); x.globalAlpha = 1; }
+    else { fit(s.text, ch * 0.62, cw * 0.9); x.fillText(s.text, cw / 2, ch * 0.52); }
+    const t = new THREE.CanvasTexture(c); t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; TEX[key] = t; return t;
+  }
+  function awningTex() {
+    return canvasTex('awning', 32, 8, function (x) { x.fillStyle = '#d6342a'; x.fillRect(0, 0, 32, 8); x.fillStyle = '#ffffff'; x.fillRect(0, 0, 8, 8); x.fillRect(16, 0, 8, 8); });
+  }
+  function addSign(s) {
+    const T = THREE, g = new T.Group(), rot = { s: 0, n: Math.PI, e: Math.PI / 2, w: -Math.PI / 2 }[s.face] || 0;
+    g.position.set(s.x, s.z + s.h / 2, s.y); g.rotation.y = rot;
+    const mat = new T.MeshBasicMaterial({ map: signTex(s) }), off = s.frame ? 4.6 : 0.8;
+    const front = new T.Mesh(new T.PlaneGeometry(s.w, s.h), mat); front.geometry.userData.own = true; front.position.z = off; g.add(front);
+    if (s.both) { const back = new T.Mesh(new T.PlaneGeometry(s.w, s.h), mat); back.geometry.userData.own = true; back.position.z = -off; back.rotation.y = Math.PI; g.add(back); }
+    if (s.frame) { const slab = new T.Mesh(gbox(s.w + 8, s.h + 8, 8), new T.MeshLambertMaterial({ color: 0x2b2f3a })); g.add(slab); }
+    if (s.awning) {
+      const t = awningTex().clone(); t.needsUpdate = true; t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(Math.max(1, (s.w + 10) / 16), 1);
+      const aw = new T.Mesh(gbox(s.w + 10, 2.5, 26), new T.MeshLambertMaterial({ map: t })); aw.position.set(0, s.h / 2 + 4, 13); aw.rotation.x = 0.38; g.add(aw);
+    }
+    scene.add(g);
+  }
+
+  function buildCity(G0) {
+    const T = THREE, map = G0.map, W = map.W, H = map.H, decor = map.decor, PI2 = Math.PI / 2;
+    scene.background = new T.Color(0xd8e8f2);
+    scene.fog = new T.Fog(0xd8e8f2, 1800, 4200);
+    scene.add(new T.AmbientLight(0xffffff, 0.72));
+    const sun = new T.DirectionalLight(0xfff0d0, 1.0); sun.position.set(W / 2 + 1400, 1100, H / 2 - 900); scene.add(sun);
+    scene.add(new T.HemisphereLight(0xbfe0ff, 0x7a8a4a, 0.4));
+    addSky(W, H);
+    const tex = new T.CanvasTexture(G0.floor); tex.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy());
+    const floor = new T.Mesh(new T.PlaneGeometry(W, H), new T.MeshLambertMaterial({ map: tex })); floor.geometry.userData.own = true;
+    floor.rotation.x = -Math.PI / 2; floor.position.set(W / 2, 0, H / 2); scene.add(floor);
+    const outer = new T.Mesh(new T.PlaneGeometry(W * 6, H * 6), new T.MeshLambertMaterial({ color: 0x86b04a })); outer.geometry.userData.own = true;
+    outer.rotation.x = -Math.PI / 2; outer.position.set(W / 2, -1, H / 2); scene.add(outer);
+
+    // ---- every wall rect becomes part of one merged mesh per material (a handful of draw calls instead of hundreds) ----
+    const buckets = {};
+    const bucket = function (key, mk) { return buckets[key] || (buckets[key] = { pos: [], nor: [], uv: [], idx: [], mk: mk }); };
+    const shade = function (hex, k) { return new T.Color(hex).multiplyScalar(k).getHex(); };
+    const flat = function (hex) { return bucket('flat|' + hex, function () { return new T.MeshLambertMaterial({ color: hex }); }); };
+    const textured = function (kind, hex) { return bucket('tex|' + kind + '|' + hex, function () { return new T.MeshLambertMaterial({ color: hex, map: cityTex(kind) }); }); };
+    function quad(B, cx, cy, cz, v, n, uv) {
+      const o = B.pos.length / 3;
+      for (let i = 0; i < 4; i++) { B.pos.push(cx + v[i][0], cy + v[i][1], cz + v[i][2]); B.nor.push(n[0], n[1], n[2]); B.uv.push(uv[i][0], uv[i][1]); }
+      B.idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
+    function box(sideB, topB, cx, cy, cz, w, h, d, ruw, rud, rv) {
+      const hx = w / 2, hy = h / 2, hz = d / 2;
+      quad(sideB, cx, cy, cz, [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]], [1, 0, 0], [[0, 0], [rud, 0], [rud, rv], [0, rv]]);
+      quad(sideB, cx, cy, cz, [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]], [-1, 0, 0], [[0, 0], [rud, 0], [rud, rv], [0, rv]]);
+      quad(sideB, cx, cy, cz, [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]], [0, 0, 1], [[0, 0], [ruw, 0], [ruw, rv], [0, rv]]);
+      quad(sideB, cx, cy, cz, [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]], [0, 0, -1], [[0, 0], [ruw, 0], [ruw, rv], [0, rv]]);
+      quad(topB, cx, cy, cz, [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]], [0, 1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    }
+    const wheels = inst(gcyl(5.5, 5.5, 4.4, 10), new T.MeshLambertMaterial({ color: 0x111111 }), 400);
+    const wheelsBus = inst(gcyl(7, 7, 5, 12), new T.MeshLambertMaterial({ color: 0x111111 }), 40);
+    function car(w, isBus) {
+      const long = w.w >= w.h, L = long ? w.w : w.h, Wd = long ? w.h : w.w, cx = w.x + w.w / 2, cz = w.y + w.h / 2;
+      const col = new T.Color(w.c || '#b3322d').getHex(), glass = flat(0x1f2b38), body = flat(col), roof = flat(shade(col, 0.8));
+      const bx = function (B, ox, y, len, hh, wid) { box(B, B, cx + (long ? ox : 0), y, cz + (long ? 0 : ox), long ? len : wid, hh, long ? wid : len, 1, 1, 1); };
+      const wh = isBus ? wheelsBus : wheels;
+      if (isBus) {
+        bx(body, 0, 24, L, 36, Wd); bx(flat(0x111111), 0, 14, L + 0.4, 5, Wd + 0.4); bx(roof, 0, 42.5, L - 6, 2, Wd - 6);
+        for (let s = -L / 2 + 22; s < L / 2 - 26; s += 20) [-1, 1].forEach(function (sz) { box(glass, glass, cx + (long ? s : sz * (Wd / 2 + 0.3)), 31, cz + (long ? sz * (Wd / 2 + 0.3) : s), long ? 14 : 1.2, 11, long ? 1.2 : 14, 1, 1, 1); });
+        bx(glass, L / 2 + 0.3, 31, 1.2, 17, Wd * 0.8);
+        [-0.34, 0, 0.34].forEach(function (f) { [-1, 1].forEach(function (sz) { wh.add(cx + (long ? f * L : sz * (Wd / 2 - 1)), 7, cz + (long ? sz * (Wd / 2 - 1) : f * L), 1, 1, 1, long ? PI2 : 0, 0, long ? 0 : PI2); }); });
+      } else {
+        bx(body, 0, 8, L, 13, Wd); bx(glass, -L * 0.06, 19.5, L * 0.5, 11, Wd * 0.9); bx(roof, -L * 0.06, 25.4, L * 0.46, 1.8, Wd * 0.84);
+        [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sz) { wh.add(cx + (long ? sx * L * 0.3 : sz * (Wd / 2 - 1)), 5.5, cz + (long ? sz * (Wd / 2 - 1) : sx * L * 0.3), 1, 1, 1, long ? PI2 : 0, 0, long ? 0 : PI2); }); });
+      }
+    }
+    map.walls.forEach(function (w) {
+      if (w.m === 'trunk') return;                       // the tree mesh is drawn from decor.trees
+      if (w.car) return car(w, w.car === 'bus');
+      const hgt = w.h3 || 60, cx = w.x + w.w / 2, cz = w.y + w.h / 2, cy = hgt / 2, c = new T.Color(w.c || '#bbbbbb').getHex();
+      const ruw = Math.max(1, Math.round(w.w / 56)), rud = Math.max(1, Math.round(w.h / 56)), rv = Math.max(1, Math.round(hgt / 44));
+      if (w.m === 'brick' || w.m === 'plaster' || w.m === 'concrete') {
+        const kind = w.solid ? 'tower' : w.m;
+        box(textured(kind, c), flat(shade(c, 0.7)), cx, cy, cz, w.w, hgt, w.h, ruw, rud, rv);
+      } else {
+        const top = w.m === 'fountain' ? flat(0x6fc3ea) : flat(w.m === 'bench' || w.m === 'planter' ? shade(c, 1.1) : c);
+        box(flat(c), top, cx, cy, cz, w.w, hgt, w.h, 1, 1, 1);
+      }
+    });
+    Object.keys(buckets).forEach(function (k) {
+      const B = buckets[k]; if (!B.pos.length) return;
+      const geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(B.pos, 3)); geo.setAttribute('normal', new T.Float32BufferAttribute(B.nor, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(B.uv, 2));
+      geo.setIndex(B.idx); geo.userData.own = true; scene.add(new T.Mesh(geo, B.mk()));
+    });
+    wheels.done(); wheelsBus.done();
+
+    // ---- signs and billboards ----
+    (decor.signs || []).forEach(addSign);
+    // ---- trees (instanced) and street lamps ----
+    const trunks = inst(gcyl(2.6, 3.4, 18, 6), new T.MeshLambertMaterial({ color: 0x6b4a2b }), 400);
+    const crowns = inst(new T.IcosahedronGeometry(1, 0), new T.MeshLambertMaterial({ color: 0xffffff }), 400);
+    const TC = [0x58b030, 0x79c93b, 0xe8a22a, 0x2fbf8f, 0x4fa83a, 0xd9772b];
+    (decor.trees || []).forEach(function (t) { const s = t[2] || 1; trunks.add(t[0], 9 * s, t[1], s, s, s, 0, 0, 0); crowns.add(t[0], 30 * s, t[1], 17 * s, 15 * s, 17 * s, 0, (t[0] * 7) % 3, 0, TC[t[3] % TC.length]); });
+    trunks.done(); crowns.done();
+    const poles = inst(gcyl(1.8, 2.2, 70, 6), new T.MeshLambertMaterial({ color: 0x3a3f4a }), 200), heads = inst(gbox(12, 4, 8), new T.MeshLambertMaterial({ color: 0xfff1b0, emissive: 0x9a8a40 }), 200);
+    (decor.lamps || []).forEach(function (l) { poles.add(l[0], 35, l[1], 1, 1, 1, 0, 0, 0); heads.add(l[0], 72, l[1], 1, 1, 1, 0, 0, 0); });
+    poles.done(); heads.done();
+    // ---- gas-station roof, fence, EggDonalds landmark ----
+    addCanopy(decor);
+    if (decor.fence) addFence(W, H);
+    if (decor.landmark) {
+      const lm = decor.landmark, pole = new T.Mesh(gcyl(4.5, 5.5, 46, 8), new T.MeshLambertMaterial({ color: 0x8a8f9a })); pole.position.set(lm.x, lm.z + 23, lm.y); scene.add(pole);
+      const egg = new T.Mesh(gsph(1), new T.MeshLambertMaterial({ color: 0xffcb2f, emissive: 0x8a6a00 })); egg.scale.set(34, 46, 34); egg.position.set(lm.x, lm.z + 70, lm.y); scene.add(egg);
+      const crack = new T.Mesh(gbox(70, 3, 3), new T.MeshLambertMaterial({ color: 0x5a3a00 })); crack.position.set(lm.x, lm.z + 70, lm.y); scene.add(crack);
+    }
+  }
+
+  function buildOutdoor(G0) {
+    const T = THREE, map = G0.map, W = map.W, H = map.H, decor = map.decor;
+    scene.background = new T.Color(0xd8e8f2);
+    scene.fog = new T.Fog(0xd8e8f2, 1500, 3600);
+    scene.add(new T.AmbientLight(0xffffff, 0.62));
+    const sun = new T.DirectionalLight(0xfff0d0, 0.95); sun.position.set(W / 2 + 1200, 1000, H / 2 - 900); scene.add(sun);
+    scene.add(new T.HemisphereLight(0xbfe0ff, 0x6b5b3a, 0.35));
+    addSky(W, H);
     // ground: textured play area + dusty field beyond the fence
     const tex = new T.CanvasTexture(G0.floor); tex.anisotropy = Math.min(4, R.capabilities.getMaxAnisotropy());
     const floor = new T.Mesh(new T.PlaneGeometry(W, H), new T.MeshLambertMaterial({ map: tex })); floor.geometry.userData.own = true;
@@ -863,12 +1037,7 @@ const V3 = (function () {
     // buildings, cars, crates
     const canopyZ = decor.canopy ? decor.canopy.z : 0;
     map.walls.forEach(function (w) { if (w.car === 'bus') addBus(w); else if (w.car) addCar(w); else if (w.m === 'crate') addCrate(w); else addBuildingWall(w, canopyZ); });
-    if (decor.canopy) {
-      const cn = decor.canopy, slab = new T.Mesh(gbox(cn.w + 16, 5, cn.h + 16), new T.MeshLambertMaterial({ color: 0xc0392b }));
-      slab.position.set(cn.x + cn.w / 2, cn.z + 2, cn.y + cn.h / 2); scene.add(slab);
-      const band = new T.Mesh(gbox(cn.w + 18, 1.8, cn.h + 18), new T.MeshLambertMaterial({ color: 0xffffff })); band.position.set(cn.x + cn.w / 2, cn.z - 1.4, cn.y + cn.h / 2); scene.add(band);
-      [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75]].forEach(function (f) { const l = new T.Mesh(gbox(14, 1, 14), new T.MeshBasicMaterial({ color: 0xfff6c2 })); l.position.set(cn.x + cn.w * f[0], cn.z - 2.6, cn.y + cn.h * f[1]); scene.add(l); });
-    }
+    addCanopy(decor);
     if (decor.fence) addFence(W, H);
     // trees beyond the fence
     const greens = [0x2f6b35, 0x3b7d3c, 0x356b2c], trunk = new T.MeshLambertMaterial({ color: 0x5a3a22 });
